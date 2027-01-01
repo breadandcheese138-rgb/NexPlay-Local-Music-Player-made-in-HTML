@@ -1,5 +1,6 @@
 # NexPlay
-#¡NOTA IMPORTANTE!
+# ¡NOTA IMPORTANTE!
+DESDE HOY,Jueves 31 de DICIEMBRE MIGRAMOS A LA WEB,PERO SEGUIRA SUBIENDOSE EL HTML AQUI,SOLO QUE YA NO TENDRAS QUE ESTAR TODO EL RATO ACTUALIZANDO,DEBIDO A QUE SE ACTUALIZARA SOLO DESDE LA APP WEB
 Reproductor de música local que funciona en el navegador. No necesita instalación ni compilación: es HTML, CSS y JavaScript.
 
 ## Cómo usarlo
