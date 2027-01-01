@@ -1,6 +1,8 @@
 # NexPlay
 # ¡NOTA IMPORTANTE!
 DESDE HOY,Jueves 31 de DICIEMBRE MIGRAMOS A LA WEB,PERO SEGUIRA SUBIENDOSE EL HTML AQUI,SOLO QUE YA NO TENDRAS QUE ESTAR TODO EL RATO ACTUALIZANDO,DEBIDO A QUE SE ACTUALIZARA SOLO DESDE LA APP WEB
+https://wonderful-profiterole-73b783.netlify.app/ 
+
 Reproductor de música local que funciona en el navegador. No necesita instalación ni compilación: es HTML, CSS y JavaScript.
 
 ## Cómo usarlo
