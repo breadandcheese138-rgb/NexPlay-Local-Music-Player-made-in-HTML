@@ -30,6 +30,7 @@ const allArtists=()=>[...new Set(songs.flatMap(artistsOf))].sort((a,b)=>a.locale
 function visible(){
  let l=view.type==='all'?songs.filter(s=>!s.video):songs;
  if(view.type==='videos')l=songs.filter(s=>s.video||s.yt);
+ if(view.type==='favs')l=favSongs();
  if(view.type==='album')l=albumSongs(view.key);
  if(view.type==='mood')l=moodSongs(view.mood);
  if(view.type==='list'){const p=lists.find(x=>x.id===view.id);l=p?p.songs.map(id=>songs.find(s=>s.id===id)).filter(Boolean):[]}
@@ -39,16 +40,19 @@ function visible(){
 }
 function renderSide(){
  const n=(t,label,extra='')=>`<button class="nav ${view.type===t&&!extra?'on':''}" data-view="${t}">${label}</button>`;
- $('#side').innerHTML=`<h1 class="brand" aria-label="NexPlay">${ic("mark")}${ic("word")}</h1>${n('all',ic('song')+'Canciones')}${n('albums',ic('album')+'Álbumes')}${n('videos',ic('video')+'Videos')}${n('lists',ic('list')+'Playlists')}${n('artists',ic('artist')+'Artistas')}${n('moods',ic('mood')+'Ánimo')}${n('stats',ic('stats')+'Tu mes')}<button class="nav" data-nex>${ic('nex')}Nex</button>${n('themes',ic('temas')+'Temas')}${n('connect',ic('link')+'Conectar y guardar')}<button class="nav" data-pets>${ic('paw')}${petsOn?'Mascotas sí':'Mascotas no'}</button><button class="nav" data-lang translate="no">${ic('globe')}${EN?'Español':'English'}</button>
+ $('#side').innerHTML=`<h1 class="brand" aria-label="NexPlay">${ic("mark")}${ic("word")}</h1>${n('all',ic('song')+'Canciones')}${n('favs',ic('heart')+'Favoritos')}${n('queue',ic('queue')+'Cola')}${n('albums',ic('album')+'Álbumes')}${n('videos',ic('video')+'Videos')}${n('lists',ic('list')+'Playlists')}${n('artists',ic('artist')+'Artistas')}${n('moods',ic('mood')+'Ánimo')}${n('stats',ic('stats')+'Tu mes')}<button class="nav" data-nex>${ic('nex')}Nex</button>${n('themes',ic('temas')+'Temas')}${n('connect',ic('link')+'Conectar y guardar')}${n('eq',ic('eq')+'Ecualizador')}<button class="nav" data-focus>${ic('focus')}Modo concentración</button>${n('settings',ic('gear')+'Configuración')}
  <div class="label">Tus playlists</div>${lists.map(p=>`<button translate="no" class="nav ${view.type==='list'&&view.id===p.id?'on':''}" data-list="${p.id}">${ic("list")}${esc(p.name)}</button>`).join('')}
  <button class="nav" data-act="newlist">＋ Nueva</button>
- <button class="nav" id="theme" data-act="theme">${document.documentElement.dataset.theme==='dark'?ic('sun')+'Modo claro':ic('moon')+'Modo oscuro'}</button><button class="nav" data-act="sounds">${soundsOn?ic('bell')+'Sonidos sí':ic('belloff')+'Sonidos no'}</button>`;
+ <button class="nav" id="theme" data-act="theme">${document.documentElement.dataset.theme==='dark'?ic('sun')+'Modo claro':ic('moon')+'Modo oscuro'}</button>${account?`<button class="nav" data-act="lock">${ic('lock')}Cerrar sesión</button>`:''}<button class="nav${newRelease||pending?' hasupdate':''}" data-act="update">${ic('update')}${pending?'Actualizar ahora':newRelease?'Actualización disponible':`<span>Versión ${VERSION_NAME}</span>`}</button>`;
 }
 function render(){
  renderSide();
  const m=$('#main');
  const addBtns=`<button class="btn primary" data-act="add">＋ Mi música</button><button class="btn" data-act="folder">＋ Carpeta</button><button class="btn" data-act="youtube">▶ YouTube</button>`;
  if(view.type==='themes')return renderThemes();
+ if(view.type==='eq')return renderEQ();
+ if(view.type==='queue')return renderQueue();
+ if(view.type==='settings')return renderSettings();
  if(view.type==='connect')return renderConnect();
  if(view.type==='albums')return renderAlbums();
  if(view.type==='stats')return renderStats();
@@ -67,7 +71,7 @@ function render(){
   return;
  }
  const p=view.type==='list'?lists.find(x=>x.id===view.id):null;
- const title=p?p.name:view.type==='artist'?view.name:view.type==='videos'?'Videos':view.type==='mood'?MOODS[view.mood].label:view.type==='album'?albumSongs(view.key)[0]?.album||'Álbum':'Canciones';
+ const title=p?p.name:view.type==='artist'?view.name:view.type==='videos'?'Videos':view.type==='favs'?'Favoritos':view.type==='mood'?MOODS[view.mood].label:view.type==='album'?albumSongs(view.key)[0]?.album||'Álbum':'Canciones';
  m.innerHTML=`<div class="head"><h2 ${['list','artist','album'].includes(view.type)?'translate="no"':''}>${esc(title)}</h2><input id="search" type="search" placeholder="Buscar canción o artista" value="${esc(query)}">${p?`<button class="btn" data-act="addto">＋ Añadir canciones</button><button class="btn" data-act="editlist">Editar</button>`:view.type==='album'?'<button class="btn" data-act="autoorder">Orden automático</button>':view.type==='mood'?'<button class="btn primary" data-act="moodplay">▶ Mezclar</button>':view.type==='artist'&&view.name!=='Artista desconocido'?wikiLink(view.name,'Wikipedia'):addBtns}</div>${view.type==='artist'?artistAlbums(view.name):''}<div id="rows"></div>`;
  renderRows();
 }
@@ -79,15 +83,16 @@ function renderRows(){
   <div style="min-width:0"><div class="title" translate="no" data-act="playsong">${esc(s.title)}</div><div class="sub">${s.yt?'YouTube':(s.nd?'Navidrome ':s.gd?'Drive ':'')+esc(s.format||'Archivo local')} · ${esc(artistsOf(s).join(', '))}${s.date?' · '+esc(niceDate(s.date)):''}</div></div>
   <div class="sub artists" translate="no">${artistsOf(s).map(a=>`<button class="link" data-artist="${esc(a)}">${esc(a)}</button>`).join(', ')}</div>
   <span class="sub dur">${s.duration?fmt(s.duration):''}</span>
-  <span class="moves">${move?'<button class="btn" data-act="move" data-dir="-1" aria-label="Subir">▲</button><button class="btn" data-act="move" data-dir="1" aria-label="Bajar">▼</button>':''}<button class="btn" data-act="edit" aria-label="Editar ${esc(s.title)}">⋯</button></span></div>`).join('')
- :`<div class="empty"><b>${query?'Sin resultados':'Aquí no hay canciones todavía'}</b>${query?'Prueba con otra palabra.':view.type==='list'?'Pulsa «Añadir canciones» para llenar esta playlist.':'Arrastra canciones o carpetas a esta ventana, o usa «Mi música» y «Carpeta».'}</div>`)+
- (selected.size?`<div class="sel"><b>${selected.size} seleccionadas</b><button class="btn" data-act="sel-list">A una playlist</button><button class="btn" data-act="sel-artist">Asignar artistas</button><button class="btn" data-act="sel-album">Poner en álbum</button><button class="btn" data-act="sel-mood">Ánimo</button>${view.type==='list'?'<button class="btn" data-act="sel-out">Quitar de la playlist</button>':''}<button class="btn danger" data-act="sel-del">Borrar</button><button class="btn" data-act="sel-clear">Cancelar</button></div>`:'');
+  <span class="moves">${move?'<button class="btn" data-act="move" data-dir="-1" aria-label="Subir">▲</button><button class="btn" data-act="move" data-dir="1" aria-label="Bajar">▼</button>':''}${heartBtn(s)}<button class="btn" data-act="edit" aria-label="Editar ${esc(s.title)}">⋯</button></span></div>`).join('')
+ :`<div class="empty"><b>${query?'Sin resultados':'Aquí no hay canciones todavía'}</b>${query?'Prueba con otra palabra.':view.type==='list'?'Pulsa «Añadir canciones» para llenar esta playlist.':view.type==='favs'?'Toca el corazón de una canción para guardarla aquí.':'Arrastra canciones o carpetas a esta ventana, o usa «Mi música» y «Carpeta».'}</div>`)+
+ (selected.size?`<div class="sel"><b>${selected.size} seleccionadas</b><button class="btn" data-act="sel-next">Reproducir después</button><button class="btn" data-act="sel-queue">A la cola</button><button class="btn" data-act="sel-list">A una playlist</button><button class="btn" data-act="sel-artist">Asignar artistas</button><button class="btn" data-act="sel-album">Poner en álbum</button><button class="btn" data-act="sel-mood">Ánimo</button>${view.type==='list'?'<button class="btn" data-act="sel-out">Quitar de la playlist</button>':''}<button class="btn danger" data-act="sel-del">Borrar</button><button class="btn" data-act="sel-clear">Cancelar</button></div>`:'');
 }
 function renderNow(){
  const s=songs.find(x=>x.id===current),n=$('#now');
  if(!$('#full').hidden){renderFull();renderLyrics()}
+ if(view.type==='queue')renderQueue();
  if(n.dataset.id!==String(current)){n.dataset.id=current;n.classList.remove('change');void n.offsetWidth;n.classList.add('change')}
- n.innerHTML=s?`${coverHTML(s.cover,s.yt?'▶':ic('song'))}<div translate="no"><div class="title">${esc(s.title)}</div><div class="sub">${artistsOf(s).map(a=>`<button class="link" data-artist="${esc(a)}">${esc(a)}</button>`).join(', ')}</div></div><button id="lyrbtn" data-more="openlyrics" title="Letra" aria-label="Ver la letra"><span class="i i-lyrics"></span></button><button id="expand" title="Pantalla completa" aria-label="Pantalla completa"><span class="i i-expand"></span></button>`:`${coverHTML()}<div class="sub">Elige una canción</div>`;
+ n.innerHTML=s?`${coverHTML(s.cover,s.yt?'▶':ic('song'))}<div translate="no"><div class="title">${esc(s.title)}</div><div class="sub">${artistsOf(s).map(a=>`<button class="link" data-artist="${esc(a)}">${esc(a)}</button>`).join(', ')}</div></div>${heartBtn(s,'nowbtn')}<button class="nowbtn" id="qbtn" data-queue title="Cola" aria-label="Ver la cola">${ic('queue')}</button><button id="lyrbtn" data-more="openlyrics" title="Letra" aria-label="Ver la letra"><span class="i i-lyrics"></span></button><button id="expand" title="Pantalla completa" aria-label="Pantalla completa"><span class="i i-expand"></span></button>`:`${coverHTML()}<div class="sub">Elige una canción</div>`;
 }
 const refresh=()=>{render();renderNow()};
 
@@ -342,10 +347,10 @@ async function addYouTube(text,asList){
 const audio=$('#audio');let playing=false,url=null,token=0;
 const isYT=()=>!!songs.find(x=>x.id===current)?.yt;
 function setPlaying(v){playing=v;document.body.classList.toggle('paused',!v);$('#play').innerHTML=`<span class="i i-${v?'pause':'play'}"></span>`;$('#play').setAttribute('aria-label',v?'Pausar':'Reproducir')}
-function stopAll(){audio.pause();$('#vbox').classList.add('off');ytPlayer?.stopVideo?.();$('#ytbox').classList.add('off');setPlaying(false)}
+function stopAll(){endFade();audio.pause();$('#vbox').classList.add('off');ytPlayer?.stopVideo?.();$('#ytbox').classList.add('off');setPlaying(false)}
 async function play(id,newQueue){
  const s=songs.find(x=>x.id===id);if(!s)return;
- if(newQueue)queue=newQueue;
+ if(newQueue)setQueue(newQueue,id);
  const my=++token;stopAll();current=id;renderRows();renderNow();$('#seek').value=0;$('#cur').textContent='0:00';$('#tot').textContent=fmt(s.duration);
  if('mediaSession'in navigator)navigator.mediaSession.metadata=new MediaMetadata({title:s.title,artist:artistsOf(s).join(', '),artwork:s.cover?[{src:s.cover}]:[]});
  if(s.yt){
@@ -354,26 +359,27 @@ async function play(id,newQueue){
   if(my!==token)return;$('#ytbox').classList.remove('off');
   if(ytPlayer){if(ytPlayer.loadVideoById){ytPlayer.loadVideoById(s.yt)}return}
   ytPlayer=new YT.Player('yt',{width:'100%',height:'100%',videoId:s.yt,playerVars:{autoplay:1,playsinline:1},events:{
-   onReady:e=>{e.target.setVolume(+$('#vol').value);const c=songs.find(x=>x.id===current);if(c?.yt){if(e.target.getVideoData().video_id!==c.yt)e.target.loadVideoById(c.yt);else e.target.playVideo()}else e.target.stopVideo()},
+   onReady:e=>{e.target.setVolume(+$('#vol').value);e.target.setPlaybackRate?.(rate);const c=songs.find(x=>x.id===current);if(c?.yt){if(e.target.getVideoData().video_id!==c.yt)e.target.loadVideoById(c.yt);else e.target.playVideo()}else e.target.stopVideo()},
    onStateChange:e=>{if(!isYT())return;if(e.data===1)setPlaying(true);if(e.data===2)setPlaying(false);if(e.data===0)next(true)},
    onError:()=>toast('YouTube no permite reproducir este video aquí.')}});
  }else{
   let src;try{src=await mediaFor(s)}catch(e){return toast(e.message)}
   if(my!==token){if(src.startsWith('blob:'))URL.revokeObjectURL(src);return}
-  if(url)URL.revokeObjectURL(url);url=src.startsWith('blob:')?src:null;audio.src=src;$('#vbox').classList.toggle('off',!s.video);renderRows();renderNow();
+  if(url)URL.revokeObjectURL(url);url=src.startsWith('blob:')?src:null;prepareAudio(s);audio.src=src;$('#vbox').classList.toggle('off',!s.video);renderRows();renderNow();
   audio.play().catch(e=>toast(e.name==='NotAllowedError'?'Toca ▶ para empezar.':s.nd?'No pude reproducirla desde Navidrome.':'Tu navegador no pudo reproducir este formato.'));
  }
 }
 function toggle(){
+ endFade();
  if(!current){const l=visible();if(l[0])play(l[0].id,l.map(s=>s.id));return}
  if(isYT()){if(!ytPlayer?.getPlayerState)return play(current);playing?ytPlayer.pauseVideo():ytPlayer.playVideo()}
  else audio.src?(audio.paused?audio.play():audio.pause()):play(current);
 }
 function next(auto){
+ if(auto===true&&sleep.song){setSleep('0');stopAll();toast('Temporizador terminado: música en pausa.');return}
  if(auto===true&&repeat===2)return play(current);
  if(!queue.length)return;
  let i=queue.indexOf(current);
- if(shuffle&&queue.length>1){let j;do j=Math.floor(Math.random()*queue.length);while(j===i);return play(queue[j])}
  if(auto===true&&repeat===0&&i===queue.length-1){stopAll();return}
  play(queue[(i+1)%queue.length]);
 }
@@ -386,13 +392,13 @@ function progress(t,d){if(!d)return;$('#cur').textContent=fmt(t);$('#tot').textC
 audio.ontimeupdate=()=>{if(!isYT())progress(audio.currentTime,audio.duration)};
 audio.onplay=()=>setPlaying(true);audio.onpause=()=>{if(!isYT())setPlaying(false)};audio.onended=()=>next(true);
 setInterval(()=>{if(isYT()&&ytPlayer?.getDuration)progress(ytPlayer.getCurrentTime(),ytPlayer.getDuration())},500);
-$('#seek').oninput=e=>{const k=e.target.value/1000;if(isYT()){const d=ytPlayer?.getDuration?.();if(d)ytPlayer.seekTo(k*d,true)}else if(isFinite(audio.duration))audio.currentTime=k*audio.duration};
+$('#seek').oninput=e=>{endFade();const k=e.target.value/1000;if(isYT()){const d=ytPlayer?.getDuration?.();if(d)ytPlayer.seekTo(k*d,true)}else if(isFinite(audio.duration))audio.currentTime=k*audio.duration};
 $('#seek').onchange=e=>e.target.blur();
 $('#vol').value=store.get('vol')??80;audio.volume=$('#vol').value/100;
 $('#vol').oninput=e=>{audio.volume=e.target.value/100;ytPlayer?.setVolume?.(+e.target.value);store.set('vol',e.target.value)};
 $('#play').onclick=toggle;$('#next').onclick=()=>next();$('#prev').onclick=prev;
-$('#shuffle').onclick=e=>{shuffle=!shuffle;e.currentTarget.classList.toggle('on',shuffle)};
-$('#repeat').onclick=e=>{repeat=(repeat+1)%3;const b=e.currentTarget;b.classList.toggle('on',repeat>0);b.classList.toggle('one',repeat===2);toast(['Sin repetir','Repetir todo','Repetir esta canción'][repeat])};
+$('#shuffle').onclick=e=>{shuffle=!shuffle;e.currentTarget.classList.toggle('on',shuffle);setShuffle()};
+$('#repeat').onclick=e=>{repeat=(repeat+1)%3;const b=e.currentTarget;b.classList.toggle('on',repeat>0);b.classList.toggle('one',repeat===2);if(view.type==='queue')renderQueue();toast(['Sin repetir','Repetir todo','Repetir esta canción'][repeat])};
 if('mediaSession'in navigator){const m=navigator.mediaSession;m.setActionHandler('play',toggle);m.setActionHandler('pause',toggle);m.setActionHandler('nexttrack',()=>next());m.setActionHandler('previoustrack',prev)}
 
 /* ---------- diálogos ---------- */
@@ -439,9 +445,11 @@ $('#img').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)r
 
 function editSong(id){
  const s=songs.find(x=>x.id===id);draft=s.cover;
- modal(`<h3>Editar canción</h3><label for="et">Título</label><input type="text" id="et" value="${esc(s.title)}" required><label for="ea">Artistas (sepáralos con comas)</label><input type="text" id="ea" value="${esc(s.artists.join(', '))}"><label for="eal">Álbum</label><input type="text" id="eal" value="${esc(s.album||'')}"><label for="eaa">Artista del álbum</label><input type="text" id="eaa" value="${esc(s.albumArtist||'')}"><label for="ed">Fecha de grabación (año, o año-mes-día)</label><input type="text" id="ed" value="${esc(s.date||'')}" placeholder="2024-05-17" pattern="\\d{4}(-\\d\\d(-\\d\\d)?)?"><label>Estado de ánimo</label>${moodChecks(moodsOf(s))}<label for="etr">Número de pista</label><input type="text" id="etr" inputmode="numeric" value="${s.track||''}">${coverField((s.artists[0]||'')+' '+s.title)}${acts('Guardar','<button type="button" class="btn danger" id="rm" style="margin-right:auto">Borrar</button>')}`,async()=>{
+ modal(`<h3>Editar canción</h3><div class="chips"><button type="button" class="btn" id="q-next">Reproducir después</button><button type="button" class="btn" id="q-last">Añadir a la cola</button></div><label for="et">Título</label><input type="text" id="et" value="${esc(s.title)}" required><label for="ea">Artistas (sepáralos con comas)</label><input type="text" id="ea" value="${esc(s.artists.join(', '))}"><label for="eal">Álbum</label><input type="text" id="eal" value="${esc(s.album||'')}"><label for="eaa">Artista del álbum</label><input type="text" id="eaa" value="${esc(s.albumArtist||'')}"><label for="ed">Fecha de grabación (año, o año-mes-día)</label><input type="text" id="ed" value="${esc(s.date||'')}" placeholder="2024-05-17" pattern="\\d{4}(-\\d\\d(-\\d\\d)?)?"><label>Estado de ánimo</label>${moodChecks(moodsOf(s))}<label for="etr">Número de pista</label><input type="text" id="etr" inputmode="numeric" value="${s.track||''}">${coverField((s.artists[0]||'')+' '+s.title)}${acts('Guardar','<button type="button" class="btn danger" id="rm" style="margin-right:auto">Borrar</button>')}`,async()=>{
   s.edited=true;s.title=$('#et').value.trim()||s.title;s.artists=splitArtists($('#ea').value);s.cover=draft;s.album=$('#eal').value.trim();s.albumArtist=$('#eaa').value.trim();s.date=$('#ed').value.trim();s.track=parseInt($('#etr').value)||0;{const m=checkedMoods();if(String(m)!==String(moodsOf(s)))s.moods=m}await save('songs',s);if(view.type==='album')view.key=albumKey(s)||view.key;refresh()});
  $('#rm').onclick=()=>{dlg.close();confirmDelete([id])};
+ $('#q-next').onclick=()=>{dlg.close();enqueue([id],true)};
+ $('#q-last').onclick=()=>{dlg.close();enqueue([id],false)};
 }
 function confirmDelete(ids){
  modal(`<h3>¿Borrar ${ids.length===1?'esta canción':ids.length+' canciones'}?</h3><p>Se quita del reproductor y de tus playlists. Tus archivos originales no se tocan.</p>${acts('Borrar')}`,async()=>{
@@ -482,8 +490,8 @@ const palette=(name,accent,bg,side,card,text)=>({name,colors:{accent,bg,side,car
 const PRESETS=[
  {...palette('Glass','#0a84ff','#e8ecf7','#ffffff','#ffffff','#10131c'),glass:true},
  {...palette('Glass oscuro','#64b5ff','#0b0e1a','#1b2033','#232940','#f4f6ff'),glass:true},
- palette('Claro','#6b4ee6','#f6f4f1','#eeebe6','#ffffff','#1d1b22'),
- palette('Oscuro','#9d85ff','#121116','#0c0b0f','#1b1a21','#eeecf4'),
+ palette('Claro','#0b6fb8','#eef6fb','#ddedf7','#ffffff','#0b2236'),
+ palette('Oscuro','#4cc3e0','#061522','#04101b','#0c2133','#e4f3fb'),
  palette('iPod','#2f6fd0','#e9ebee','#d6d9de','#ffffff','#14171c'),
  palette('Vinilo','#e3a13b','#1a1310','#120d0b','#271c17','#f5e9d8'),
  palette('Synthwave','#ff4fd8','#160b2e','#0f0720','#241246','#f3e9ff'),
@@ -513,7 +521,7 @@ async function useFont(data){
 }
 function applyTheme(){
  const r=document.documentElement,names=['--accent','--bg','--side','--card','--text','--muted','--line','--accent-soft','--on','--font','--size','--photo','--veil'];
- names.forEach(n=>r.style.removeProperty(n));document.body.classList.toggle('photo',!!custom?.photo);document.body.classList.toggle('glass',!!custom?.glass);
+ names.forEach(n=>r.style.removeProperty(n));document.body.classList.toggle('photo',!!custom?.photo);document.body.classList.toggle('glass',!!custom?.glass);document.body.classList.toggle('sea',!custom);
  if(!custom){r.dataset.theme=store.get('theme')||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');return}
  const c=custom.colors,set=(n,v)=>r.style.setProperty(n,v);
  r.dataset.theme=lum(c.bg)<.5?'dark':'light';
@@ -724,7 +732,7 @@ function renderConnect(){
  <div class="panel"><h3>Navidrome</h3>${c?`<p>Conectado a <b>${esc(c.url)}</b> como ${esc(c.user)}.</p><div class="acts left"><button class="btn primary" data-act="nd-sync">Sincronizar</button><button class="btn danger" data-act="nd-off">Desconectar</button></div>`
  :`<label>Dirección del servidor<input type="text" id="nd-url" placeholder="http://192.168.1.10:4533" autocapitalize="off"></label><label>Usuario<input type="text" id="nd-user" autocapitalize="off" autocomplete="username"></label><label>Contraseña<input type="password" id="nd-pass" autocomplete="current-password"></label><button class="btn primary" data-act="nd-on">Conectar</button>`}</div>
  <div class="panel"><h3>Tu cuenta: música en la nube</h3><p>Guarda tu biblioteca en tu cuenta de Google y recupérala en otro dispositivo. Usa el ID de cliente del apartado Google Drive, más abajo.</p>${store.get('cloudDate')?`<p class="sub">Último guardado desde aquí: ${esc(store.get('cloudDate'))}</p>`:''}<div class="acts left"><button class="btn primary" data-more="cloudsave">Guardar en mi nube</button><button class="btn" data-more="cloudload">Recuperar de mi nube</button></div></div>
- <div class="panel"><h3>Archivo de guardado</h3><p>Lleva tus canciones, videos, playlists y temas a otro dispositivo. Navidrome no se incluye: conéctalo de nuevo allá.</p><div class="acts left"><button class="btn primary" data-act="backup-save">Guardar todo</button><button class="btn" data-act="backup-load">Cargar archivo</button></div></div>
+ <div class="panel"><h3>Archivo de guardado</h3><p>Lleva tus canciones, videos, playlists y temas a otro dispositivo. Al guardar puedes incluir tu cuenta y contraseñas. Las canciones de Navidrome se sincronizan desde tu servidor.</p><div class="acts left"><button class="btn primary" data-act="backup-save">Guardar todo</button><button class="btn" data-act="backup-load">Cargar archivo</button></div></div>
  <div class="panel"><h3>Apple Music (archivos locales)</h3><ol><li>En la app Música del Mac: Archivo → Biblioteca → Exportar biblioteca.</li><li>Añade aquí tu carpeta de música (normalmente Música → Music → Media).</li><li>Después elige el archivo XML para traer tus playlists y datos.</li></ol><p>Las canciones de la suscripción están protegidas y no se pueden reproducir fuera de Apple Music.</p><div class="acts left"><button class="btn primary" data-act="folder">1. Carpeta de música</button><button class="btn" data-act="apple-xml">2. Archivo XML</button></div></div>
  <div class="panel"><h3>Google Drive</h3>
   <details><summary>Cómo conseguir tu ID de cliente (una sola vez)</summary><ol><li>Entra en <a href="https://console.cloud.google.com/" target="_blank" rel="noopener">Google Cloud Console</a> y crea un proyecto.</li><li>Activa la «Google Drive API».</li><li>En «Pantalla de consentimiento», elige usuarios externos y añade tu correo como usuario de prueba.</li><li>Crea una credencial «ID de cliente de OAuth» de tipo «Aplicación web».</li><li>En «Orígenes autorizados de JavaScript» escribe <code>${esc(location.protocol==='file:'?'http://localhost:8000':location.origin)}</code></li><li>Copia el ID y pégalo aquí.</li></ol></details>
@@ -744,7 +752,7 @@ const sourceActions={
   for(const p of lists){p.songs=p.songs.filter(x=>!ids.includes(x));await save('lists',p)}
   sources.nd=null;await persistSources();refresh()}),
  'gd-go':async()=>{sources.drive.client=$('#gd-client').value.trim();const link=$('#gd-folder').value;persistSources();await driveImport(link)},
- sounds:()=>{soundsOn=!soundsOn;store.set('sounds',soundsOn?'on':'off');blip([523,784]);renderSide()}
+ sounds:()=>{soundsOn=!soundsOn;store.set('sounds',soundsOn?'on':'off');blip([523,784]);renderSide();if(view.type==='settings')renderSettings()}
 };
 
 /* ---------- álbumes ---------- */
@@ -802,17 +810,17 @@ const niceDate=d=>/^\d{4}-\d\d-\d\d$/.test(d||'')?d.split('-').reverse().join('/
 
 /* ---------- archivo de guardado ---------- */
 const MAGIC='NEXPLAY1';
-async function libraryBlob(){
+async function libraryBlob(vault){
  toast('Preparando tu biblioteca…');
  const keep=songs.filter(s=>!s.nd),parts=[],index=[];
  for(const s of keep){if(s.yt||s.gd)continue;const b=await getBlob(s.id);if(b){parts.push(b);index.push({id:s.id,size:b.size,type:b.type})}}
  const ids=new Set(keep.map(s=>s.id));
- const json=new TextEncoder().encode(JSON.stringify({songs:keep,lists:lists.filter(l=>!l.nd).map(l=>({...l,songs:l.songs.filter(x=>ids.has(x))})),themes:{active:custom,mine:myThemes},albumOrder,stats,blobs:index}));
+ const json=new TextEncoder().encode(JSON.stringify({songs:keep,lists:lists.filter(l=>!l.nd).map(l=>({...l,songs:l.songs.filter(x=>ids.has(x))})),themes:{active:custom,mine:myThemes},albumOrder,stats,blobs:index,vault}));
  const len=new Uint8Array(4);new DataView(len.buffer).setUint32(0,json.length,true);
  return new Blob([MAGIC,len,json,...parts],{type:'application/octet-stream'});
 }
-async function exportLibrary(){
- const a=document.createElement('a');a.href=URL.createObjectURL(await libraryBlob());
+async function exportLibrary(vault){
+ const a=document.createElement('a');a.href=URL.createObjectURL(await libraryBlob(vault?.data?vault:undefined));
  a.download=`Mi biblioteca ${new Date().toISOString().slice(0,10)}.nexplay`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000);
  toast('Archivo de guardado creado.');
 }
@@ -827,6 +835,7 @@ function cleanSong(s){
  for(const k of['format','file','album','albumArtist','date','genre'])if(s[k])o[k]=str(s[k]);
  for(const k of['track','disc'])if(+s[k])o[k]=+s[k];
  if(Number.isFinite(s.pos))o.pos=s.pos;
+ if(+s.fav>0)o.fav=+s.fav;
  if(typeof s.lyrics==='string')o.lyrics=s.lyrics.slice(0,20000);
  if(/^[\w-]{11}$/.test(s.yt||''))o.yt=s.yt;
  if(/^[\w-]{10,}$/.test(s.gd||''))o.gd=s.gd;
@@ -846,7 +855,7 @@ async function importLibrary(file){
   for(const [i,raw] of data.songs.entries()){
    const s=cleanSong(raw);if(!s)continue;
    const same=songs.find(x=>x.id===s.id||(s.file&&x.file===s.file)||(s.yt&&x.yt===s.yt)||(s.gd&&x.gd===s.gd));
-   if(same){map.set(s.id,same.id);continue}
+   if(same){map.set(s.id,same.id);if(s.fav&&!same.fav){same.fav=s.fav;await save('songs',same)}continue}
    if(!s.yt&&!s.gd){const w=where.get(s.id);if(!w)continue;toast(`Cargando ${i+1} de ${data.songs.length}…`);await putBlob(s.id,file.slice(...w))}
    songs.push(s);await save('songs',s);map.set(s.id,s.id);added++;
   }
@@ -858,7 +867,7 @@ async function importLibrary(file){
   for(const t of(data.themes?.mine||[]).map(cleanTheme).filter(Boolean))if(!myThemes.some(x=>x.name===t.name))myThemes.push(t);
   custom=custom||cleanTheme(data.themes?.active);applyTheme();await persist();
   if(!albumOrder.length&&Array.isArray(data.albumOrder)){albumOrder=data.albumOrder.map(str);store.set('albumOrder',JSON.stringify(albumOrder))}
-  mergeStats(data.stats);toast(`Listo: ${added} canciones y videos nuevos.`);refresh();
+  mergeStats(data.stats);toast(`Listo: ${added} canciones y videos nuevos.`);refresh();return true;
  }catch{toast('No pude leer el archivo de guardado.')}
 }
 
@@ -985,10 +994,11 @@ function renderFull(){
  let c=s.cover||(s.album?albumSongs(albumKey(s)).find(x=>x.cover)?.cover:null);
  if(s.nd&&c)c=c.replace('size=300','size=1200');
  $('#fullbg').style.backgroundImage=c?`url("${c.replace(/["\\]/g,'')}")`:'none';
- $('#fullinfo').innerHTML=`${coverHTML(c)}<h2>${esc(s.title)}</h2><p>${artistsOf(s).map(a=>`<button class="link" data-artist="${esc(a)}">${esc(a)}</button>`).join(', ')}</p>${s.album?`<p>${esc(s.album)}${s.date?' · '+esc(s.date.slice(0,4)):''}</p>`:''}`;
+ $('#fullinfo').innerHTML=`${coverHTML(c)}<h2>${esc(s.title)}</h2>${heartBtn(s,'fullfav')}<p>${artistsOf(s).map(a=>`<button class="link" data-artist="${esc(a)}">${esc(a)}</button>`).join(', ')}</p>${s.album?`<p>${esc(s.album)}${s.date?' · '+esc(s.date.slice(0,4)):''}</p>`:''}`;
 }
 function openFull(){
  if(!current)return;
+ closeFocus();
  $('#full').hidden=false;document.body.classList.add('full');$('#fullctrl').append(controls);renderFull();
  document.documentElement.requestFullscreen?.().catch(()=>{});
 }
@@ -997,11 +1007,11 @@ function closeFull(){
  $('#full').hidden=true;document.body.classList.remove('full');$('footer').insertBefore(controls,volume);
  if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});
 }
-$('#now').addEventListener('click',e=>{if(!e.target.closest('[data-artist],[data-more]')){lyricsOn=false;openFull();renderLyrics()}});
+$('#now').addEventListener('click',e=>{if(!e.target.closest('[data-artist],[data-more],[data-fav],[data-queue]')){lyricsOn=false;openFull();renderLyrics()}});
 $('#fullclose').onclick=()=>{lyricsOn=false;syncing=null;closeFull()};
 $('#fullinfo').addEventListener('click',e=>{e.stopPropagation();const a=e.target.closest('[data-artist]');if(a)artistMenu(a.dataset.artist)});
 document.addEventListener('fullscreenchange',()=>{if(!document.fullscreenElement)closeFull()});
-document.addEventListener('keydown',e=>{if(dlg.open||e.ctrlKey||e.metaKey||e.target.closest('input,textarea,select'))return;
+document.addEventListener('keydown',e=>{if(dlg.open||!$('#focus').hidden||e.ctrlKey||e.metaKey||e.target.closest('input,textarea,select'))return;
  if(e.key==='Escape')closeFull();else if(e.key.toLowerCase()==='f')$('#full').hidden?openFull():closeFull()});
 /* ---------- resumen mensual ---------- */
 let stats={},lastTick=Date.now(),unsaved=0,heard={id:null,sec:0,counted:false},statMonth=null;
@@ -1043,7 +1053,7 @@ function renderStats(){
 function shareCard(){
  const r=summary(statMonth);if(!r)return;
  const c=document.createElement('canvas');c.width=1080;c.height=1920;const g=c.getContext('2d');
- const bg=g.createLinearGradient(0,0,1080,1920);bg.addColorStop(0,'#6b4ee6');bg.addColorStop(1,'#d6478c');g.fillStyle=bg;g.fillRect(0,0,1080,1920);g.fillStyle='#fff';
+ const bg=g.createLinearGradient(0,0,1080,1920);bg.addColorStop(0,'#2a86c8');bg.addColorStop(1,'#0a2a55');g.fillStyle=bg;g.fillRect(0,0,1080,1920);g.fillStyle='#fff';
  const line=(t,y,size,bold)=>{t=tr(String(t));g.font=`${bold?'bold ':''}${size}px system-ui,sans-serif`;t=String(t);while(t.length>1&&g.measureText(t).width>920)t=t.slice(0,-2)+'…';g.fillText(t,80,y)};
  line('NexPlay',150,60,true);line(monthName(statMonth),230,44);line(r.min,520,220,true);line('minutos de música',600,48);
  line('Tus canciones',760,52,true);r.songs.forEach((s,i)=>line(`${i+1}. ${s.t}`,850+i*80,44));
@@ -1156,6 +1166,7 @@ function nexPlay(q){
  const music=songs.filter(s=>!s.video);
  if(!songs.length)return'Tu biblioteca está vacía. Añade música y vuelve a pedirme.';
  if(!q||/^(musica|algo|lo que sea|cualquier cosa|una cancion|mis canciones|todo)$/.test(q))return start(shuffled(music),'Va una mezcla de tu biblioteca.');
+ if(/favorit/.test(q)&&favSongs().length)return start(favSongs(),'Tus favoritas.');
  if(/(mas escuchad|favorit|lo que mas)/.test(q)){const sec={};for(const m of Object.values(stats))for(const[id,e]of Object.entries(m.songs))sec[id]=(sec[id]||0)+e.sec;return start(songs.filter(s=>sec[s.id]).sort((a,b)=>sec[b.id]-sec[a.id]).slice(0,30),'Lo que más has escuchado.')}
  if(/(algo nuevo|lo nuevo|lo ultimo|recien)/.test(q))return start([...music].sort((a,b)=>b.added-a.added).slice(0,30),'Lo último que añadiste.');
  const year=q.match(/\b(19|20)\d\d\b/)?.[0];
@@ -1175,6 +1186,9 @@ const NEX_HELP='Puedes decirme: «pon música triste», «estoy feliz», «algo 
 function nex(text){
  let q=plain(text).replace(/^(oye |hey |hola |hi )?nex\b ?/,'').replace(/ ?(por favor|please)/,'');
  if(atRisk(q)||/(suicid|kill(ing)? myself|end my life|want to die|hurt(ing)? myself|self.?harm|cut(ting)? myself|don.?t want to (live|be alive))/.test(q))return RISK_REPLY;
+ if(/modo (de )?concentracion|focus mode/.test(q)){openFocus();return'Modo concentración activado.'}
+ if(/ecualizador|equali[sz]er/.test(q)){go({type:'eq'});return'Aquí está el ecualizador.'}
+ if(/configuracion|ajustes|settings/.test(q)){go({type:'settings'});return'Aquí está la configuración.'}
  q=fromEnglish(q);
  if(atRisk(q))return RISK_REPLY;
  const mood=moodIn(q);
@@ -1300,6 +1314,10 @@ document.addEventListener('pointermove',e=>{if(!petsOn||eyeFrame)return;eyeFrame
 /* ---------- idioma: español / inglés ---------- */
 const LANG=store.get('lang')==='en'?'en':'es',EN=LANG==='en';
 const WORDS={
+'Lleva tus canciones, videos, playlists y temas a otro dispositivo. Al guardar puedes incluir tu cuenta y contraseñas. Las canciones de Navidrome se sincronizan desde tu servidor.':'Take your songs, videos, playlists and themes to another device. When saving you can include your account and passwords. Navidrome songs sync from your server.',
+"Actualizaciones": "Updates", "Cerrar": "Close", "Buscar ahora": "Check now", "Recibir actualizaciones beta": "Get beta updates", "Las betas traen novedades antes, pero pueden tener fallos.": "Betas bring new things earlier, but they may have bugs.",
+"Actualización disponible": "Update available", "Hay una versión nueva": "There is a new version", "Actualizar es opcional. Pero si te quedas en esta versión, perderás muchas funciones y correcciones nuevas.": "Updating is optional. But if you stay on this version, you will miss out on many new features and fixes.", "Antes de actualizar, guarda una copia de tu música.": "Before updating, save a copy of your music.", "Guardar copia": "Save a copy", "Ahora no": "Not now", "Ir a descargar": "Go to download", "No pude consultar GitHub. Inténtalo más tarde.": "I could not reach GitHub. Try again later.", "Tienes la versión": "You have version", ". La nueva es": ". The new one is",
+"Instalar app": "Install app", "Instalar NexPlay": "Install NexPlay", "Cerrar sesión": "Log out", "Entendido": "Got it", "NexPlay instalado.": "NexPlay installed.", "Para instalarla, abre NexPlay desde una dirección web (https), no con doble clic.": "To install it, open NexPlay from a web address (https), not by double-clicking.", "Abre esta página en Safari.": "Open this page in Safari.", "Toca el botón Compartir.": "Tap the Share button.", "Elige «Añadir a pantalla de inicio» y toca «Añadir».": "Choose “Add to Home Screen” and tap “Add”.", "En Chrome, toca el menú ⋮.": "In Chrome, tap the ⋮ menu.", "Elige «Instalar app» o «Añadir a pantalla de inicio».": "Choose “Install app” or “Add to Home screen”.", "Confirma.": "Confirm.", "En la barra de menús, abre «Archivo».": "In the menu bar, open “File”.", "Elige «Añadir al Dock».": "Choose “Add to Dock”.", "Confirma con «Añadir».": "Confirm with “Add”.", "En Chrome o Edge, pulsa el icono de instalar de la barra de direcciones.": "In Chrome or Edge, click the install icon in the address bar.", "Si no aparece, búscalo en el menú ⋮.": "If it is not there, look in the ⋮ menu.", "▶ Ver bienvenida": "▶ Watch welcome", "Saltar": "Skip", "Crea tu cuenta": "Create your account", "Se guarda solo en este dispositivo.": "It is stored only on this device.", "Tu nombre": "Your name", "Contraseña (mínimo 4 caracteres)": "Password (at least 4 characters)", "Repite la contraseña": "Repeat the password", "Crear cuenta": "Create account", "Escribe tu nombre.": "Type your name.", "Las contraseñas no coinciden.": "The passwords do not match.", "Añade tu música": "Add your music", "Elige al menos 3 canciones para empezar.": "Choose at least 3 songs to start.", "＋ Elegir canciones": "＋ Choose songs", "Entrar a NexPlay": "Enter NexPlay", "0 de 3 canciones": "0 of 3 songs", "1 de 3 canciones": "1 of 3 songs", "2 de 3 canciones": "2 of 3 songs", "3 de 3 canciones": "3 of 3 songs", "Hola de nuevo": "Welcome back", "Contraseña": "Password", "Entrar": "Enter", "Olvidé mi contraseña": "I forgot my password", "Contraseña incorrecta.": "Wrong password.", "Toca otra vez para BORRAR la cuenta y toda la música guardada aquí": "Tap again to DELETE the account and all music saved here",
 'Canciones':'Songs','Álbumes':'Albums','Videos':'Videos','Playlists':'Playlists','Artistas':'Artists','Ánimo':'Mood','Tu mes':'Your month','Temas':'Themes','Conectar y guardar':'Connect and save','Conectar':'Connect',
 'Tus playlists':'Your playlists','＋ Nueva':'＋ New','Modo claro':'Light mode','Modo oscuro':'Dark mode','Sonidos sí':'Sounds on','Sonidos no':'Sounds off','Mascotas sí':'Pets on','Mascotas no':'Pets off',
 'Buscar canción o artista':'Search song or artist','＋ Mi música':'＋ My music','＋ Carpeta':'＋ Folder','▶ YouTube':'▶ YouTube','＋ Añadir canciones':'＋ Add songs','Editar':'Edit','Orden automático':'Automatic order','▶ Mezclar':'▶ Shuffle play','＋ Nueva playlist':'＋ New playlist',
@@ -1325,8 +1343,14 @@ const WORDS={
 'Ver su música':'See their music','Ver en Wikipedia':'View on Wikipedia','Canciones y videos':'Songs and videos',
 'Aleatorio':'Shuffle','Anterior':'Previous','Siguiente':'Next','Reproducir':'Play','Pausar':'Pause','Repetir':'Repeat','Posición':'Position','Volumen':'Volume','Reproducir o pausar (espacio)':'Play or pause (space)','Pantalla completa':'Full screen','Salir de pantalla completa':'Exit full screen','Letra':'Lyrics','Ver la letra':'View lyrics','Mostrar u ocultar la letra':'Show or hide lyrics','Abrir menú de NexPlay':'Open NexPlay menu','Abrir Nex':'Open Nex','Cerrar Nex':'Close Nex','Hablar con Nex':'Talk to Nex','Escribe a Nex':'Type to Nex','Cerrar video':'Close video','Subir':'Move up','Bajar':'Move down','Mes':'Month','Volver':'Back','Álbum anterior':'Previous album','Álbum siguiente':'Next album','Recorrer álbumes':'Browse albums','Reproduciendo ahora':'Now playing','Asistente Nex':'Nex assistant','Mover antes':'Move earlier','Mover después':'Move later',
 'Sin repetir':'Repeat off','Repetir todo':'Repeat all','Repetir esta canción':'Repeat this song','No encontré archivos de audio.':'I found no audio files.','No encontré música en esa carpeta.':'I found no music in that folder.','Toca ▶ para empezar.':'Tap ▶ to start.','No hay conexión con YouTube.':'No connection to YouTube.','Tema guardado.':'Theme saved.','Tema importado.':'Theme imported.','Datos actualizados en':'Tags updated in','No encontré datos nuevos.':'I found no new data.','Preparando tu biblioteca…':'Preparing your library…','Archivo de guardado creado.':'Backup file created.','Subiendo a tu nube… no cierres la página.':'Uploading to your cloud… don’t close the page.','Tu música quedó guardada en la nube.':'Your music is saved in the cloud.','No hay ninguna biblioteca guardada en esta cuenta.':'There is no saved library in this account.','Descargando tu biblioteca…':'Downloading your library…','Descargando de Drive…':'Downloading from Drive…','Leyendo YouTube…':'Reading YouTube…','Leyendo tu Drive…':'Reading your Drive…','No encontré música ahí.':'I found no music there.'
+,'Ecualizador':'Equalizer','Activar ecualizador':'Turn equalizer on','Plano':'Flat','Más graves':'Bass boost','Más agudos':'Treble boost','Voz':'Vocal','Electrónica':'Electronic','Acústica':'Acoustic','Funciona con tus archivos, Navidrome y Drive. No cambia el sonido de YouTube.':'Works with your files, Navidrome and Drive. It does not change YouTube audio.','En iPhone y iPad, con el ecualizador activado la música puede detenerse al bloquear la pantalla. Si pasa, desactívalo y vuelve a abrir NexPlay.':'On iPhone and iPad, music may stop when the screen locks while the equalizer is on. If it does, turn it off and reopen NexPlay.','Este navegador no permite usar el ecualizador.':'This browser cannot use the equalizer.','Configuración':'Settings','Apariencia':'Appearance','Automático':'Automatic','Reducir animaciones':'Reduce motion','Sonido y reproducción':'Sound and playback','Velocidad':'Speed','Temporizador para dormir':'Sleep timer','Apagado':'Off','Al terminar la canción':'When the song ends','Temporizador terminado: música en pausa.':'Timer finished: music paused.','Cuenta':'Account','Cambiar nombre':'Change name','Cambiar contraseña':'Change password','Contraseña actual':'Current password','Contraseña nueva (mínimo 4 caracteres)':'New password (at least 4 characters)','Repite la contraseña':'Repeat the password','Las contraseñas no coinciden.':'The passwords do not match.','Contraseña cambiada.':'Password changed.','Contraseña incorrecta.':'Wrong password.','Tu nombre':'Your name','Escribe tu nombre.':'Type your name.','Borrar cuenta':'Delete account','Borrar todo':'Delete everything','No pude borrar la cuenta. Cierra NexPlay y vuelve a intentarlo.':'I could not delete the account. Close NexPlay and try again.','Se borran tu cuenta, tu música, tus playlists y tus temas guardados en este dispositivo. No se puede deshacer. Tus archivos originales no se tocan.':'Your account, music, playlists and themes saved on this device will be deleted. This cannot be undone. Your original files are not touched.','Tus datos':'Your data','Buscar actualizaciones':'Check for updates','Ver la bienvenida':'Watch the welcome','Bienvenida':'Welcome','Modo concentración':'Focus mode','Descanso':'Break','Empezar':'Start','Saltar':'Skip','Reiniciar':'Reset','Salir':'Exit','¿En qué te vas a concentrar?':'What will you focus on?','Minutos de concentración':'Focus minutes','Minutos de descanso':'Break minutes','Pausar la música en los descansos':'Pause music during breaks','Sonido de fondo':'Background sound','Ninguno':'None','Lluvia':'Rain','Olas':'Waves','Ruido marrón':'Brown noise','Volumen del fondo':'Background volume','Música para concentrarme':'Focus music','Ajustes de la sesión':'Session settings','Toca descansar.':'Time for a break.','Volvemos a concentrarnos.':'Back to focus.','No hay canciones marcadas para concentrarte: va una mezcla.':'No songs are marked for focus: here is a mix.','Este navegador no permite generar el sonido de fondo.':'This browser cannot generate the background sound.','Modo concentración activado.':'Focus mode on.','Aquí está el ecualizador.':'Here is the equalizer.','Aquí está la configuración.':'Here are the settings.'
+,'Cola':'Queue','Añadir a favoritos':'Add to favorites','Quitar de favoritos':'Remove from favorites','Tus favoritas.':'Your favorites.','Reproducir después':'Play next','A la cola':'To the queue','Añadir a la cola':'Add to queue','Ver la cola':'View queue','Vaciar cola':'Clear queue','Quitar de la cola':'Remove from queue','Sonando ahora':'Now playing','A continuación':'Up next','No hay más canciones en la cola.':'No more songs in the queue.','Al terminar, la cola vuelve a empezar.':'When it ends, the queue starts again.','La cola está vacía':'The queue is empty','Pon una canción y aquí verás lo que sigue.':'Play a song to see what comes next.','Esa canción ya está sonando.':'That song is already playing.','Sonará después.':'It will play next.','Añadida a la cola.':'Added to the queue.','Transición entre canciones':'Crossfade','Apagada':'Off','3 segundos':'3 seconds','6 segundos':'6 seconds','10 segundos':'10 seconds','La transición entre canciones no está disponible en iPhone ni iPad.':'Crossfade is not available on iPhone or iPad.'
+,'Actualizando NexPlay…':'Updating NexPlay…','No pude descargar la actualización. Revisa tu internet.':'Could not download the update. Check your internet.','Actualizaciones automáticas':'Automatic updates','NexPlay se actualiza solo cuando no está sonando música.':'NexPlay updates itself when no music is playing.','Las actualizaciones automáticas necesitan abrir NexPlay desde una dirección web, no con doble clic.':'Automatic updates need NexPlay opened from a web address, not by double-clicking.','Incluir mi cuenta y mis contraseñas':'Include my account and passwords','Van cifradas con tu contraseña de NexPlay (incluye la conexión con Navidrome). Si alguien consigue el archivo y tu contraseña es corta, podría adivinarla: usa una larga.':'They are encrypted with your NexPlay password (including the Navidrome connection). If someone gets the file and your password is short, they could guess it: use a long one.','Contraseña (solo si marcas la casilla)':'Password (only if you tick the box)','Vincular cuenta':'Link account','Vincular':'Link','Este archivo trae una cuenta. Si escribes su contraseña, este dispositivo usará ese nombre, esa contraseña y sus conexiones.':'This file includes an account. If you type its password, this device will use that name, password and connections.','Contraseña del archivo':'File password','Cuenta vinculada.':'Account linked.','Vincular tu cuenta':'Link your account','Escribe la contraseña de la cuenta guardada en el archivo.':'Type the password of the account saved in the file.','Ya tengo un archivo .nexplay':'I already have a .nexplay file','Ese archivo no incluye una cuenta. Créala y luego cárgalo desde «Conectar y guardar».':'That file has no account. Create one, then load it from “Connect and save”.'
 };
 const PATTERNS=[
+ [/^Y (\d+) más\.$/,'And $1 more.'],
+ [/^Rondas completadas: (\d+)$/,'Rounds completed: $1'],[/^Quedan (\d+) min$/,'$1 min left'],[/^NexPlay ocupa (.+) MB en este dispositivo\.$/,'NexPlay uses $1 MB on this device.'],
+ [/^Versión (.+)$/,'Version $1'],[/^Tienes la última versión \((.+)\)\.$/,'You have the latest version ($1).'],
  [/^1 canción$/,'1 song'],[/^1 canción añadida\.(.*)$/,'1 song added.$1'],[/^(\d+) canciones añadidas\.(.*)$/,'$1 songs added.$2'],
  [/^1 canciones$/,'1 song'],[/^Este mes llevas 1 minutos\.$/,'1 minute so far this month.'],[/^1 canciones añadidas\.(.*)$/,'1 song added.$1'],
  [/^(\d+) canciones$/,'$1 songs'],[/^(\d+) seleccionadas$/,'$1 selected'],[/^(\d+) canciones añadidas\.(.*)$/,'$1 songs added.$2'],[/^Añadiendo (\d+) de (\d+)…$/,'Adding $1 of $2…'],[/^Cargando (\d+) de (\d+)…$/,'Loading $1 of $2…'],[/^Releyendo (\d+) de (\d+)…$/,'Rereading $1 of $2…'],
@@ -1370,13 +1394,668 @@ function fromEnglish(q){
 
 document.addEventListener('click',e=>{
  if(e.target.closest('[data-lang]')){store.set('lang',EN?'es':'en');saveStats();location.reload()}
- if(e.target.closest('[data-pets]')){petsOn=!petsOn;store.set('pets',petsOn?'on':'off');renderPets();renderSide()}
+ if(e.target.closest('[data-pets]')){petsOn=!petsOn;store.set('pets',petsOn?'on':'off');renderPets();renderSide();if(view.type==='settings')renderSettings()}
 });
 renderPets();
+/* ---------- instalar como app ---------- */
+let installEvent=null;
+const standalone=()=>matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
+window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEvent=e});
+window.addEventListener('appinstalled',()=>{installEvent=null;toast('NexPlay instalado.')});
+if('serviceWorker'in navigator&&location.protocol!=='file:'&&isSecureContext&&document.querySelector('link[rel=manifest]'))navigator.serviceWorker.register('sw.js').catch(()=>{});
+async function install(){
+ if(installEvent){installEvent.prompt();await installEvent.userChoice;installEvent=null;return}
+ const ua=navigator.userAgent,ios=/iPhone|iPad|iPod/.test(ua)||(/Mac/.test(ua)&&navigator.maxTouchPoints>1),android=/Android/.test(ua),safari=/Safari/.test(ua)&&!/Chrome|Chromium|CriOS|Edg|Android/.test(ua);
+ const steps=location.protocol==='file:'?['Para instalarla, abre NexPlay desde una dirección web (https), no con doble clic.']
+  :ios?['Abre esta página en Safari.','Toca el botón Compartir.','Elige «Añadir a pantalla de inicio» y toca «Añadir».']
+  :android?['En Chrome, toca el menú ⋮.','Elige «Instalar app» o «Añadir a pantalla de inicio».','Confirma.']
+  :safari?['En la barra de menús, abre «Archivo».','Elige «Añadir al Dock».','Confirma con «Añadir».']
+  :['En Chrome o Edge, pulsa el icono de instalar de la barra de direcciones.','Si no aparece, búscalo en el menú ⋮.'];
+ modal(`<h3>Instalar NexPlay</h3><ol style="padding-left:20px">${steps.map(s=>`<li>${s}</li>`).join('')}</ol><div class="acts"><button class="btn primary" value="no">Entendido</button></div>`);
+}
+/* ---------- bienvenida y cuenta local ---------- */
+const gate=$('#gate'),MIN_SONGS=3;
+let account=null;
+const session={get:()=>{try{return sessionStorage.getItem('nexplay-open')}catch{return null}},set:v=>{try{v?sessionStorage.setItem('nexplay-open','1'):sessionStorage.removeItem('nexplay-open')}catch{}}};
+const hex=b=>[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('');
+async function passHash(pass,salt,alg){
+ if(alg==='pbkdf2'){const key=await crypto.subtle.importKey('raw',new TextEncoder().encode(pass),'PBKDF2',false,['deriveBits']);
+  return hex(await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:new TextEncoder().encode(salt),iterations:150000},key,256))}
+ /* sin https no hay crypto.subtle */
+ let a=2166136261,b=5381;for(let i=0;i<20000;i++)for(const c of salt+pass){a=Math.imul(a^c.charCodeAt(0),16777619);b=Math.imul(b,33)^c.charCodeAt(0)}
+ return (a>>>0).toString(16)+(b>>>0).toString(16);
+}
+const appParts=()=>[...document.body.children].filter(el=>el!==gate&&!['toast','files'].includes(el.id)&&el.tagName!=='SCRIPT');
+function screen(step,html,wide){
+ /* el paso anterior se queda un momento encima para fundirse con el nuevo */
+ const old=gate.querySelector('.box:not(.ghost)');
+ if(old){const{offsetTop:y,offsetLeft:x,offsetWidth:w}=old;old.classList.add('ghost');old.inert=true;Object.assign(old.style,{top:y+'px',left:x+'px',width:w+'px'});
+  const v=old.querySelector('video');if(v){const from=v.volume,t0=performance.now();(function down(t){v.volume=from*Math.min(1,Math.max(0,1-(t-t0)/650));if(t-t0<650&&v.isConnected)requestAnimationFrame(down)})(t0)}
+  setTimeout(()=>{v?.pause();old.remove()},750)}
+ const box=document.createElement('div');box.className='box'+(wide?' wide':'');box.innerHTML=html;
+ gate.dataset.step=step;gate.prepend(box);
+ appParts().forEach(el=>el.inert=true);
+}
+function closeGate(){appParts().forEach(el=>el.inert=false);gate.dataset.step='app';session.set(true);render();animateIn();gate.classList.add('out');setTimeout(()=>gate.remove(),700);announceMonth();setTimeout(checkUpdate,900)}
+function lock(){session.set(false);location.reload()}
+/* en teléfonos el video de bienvenida no se carga: se quedaba la pantalla sin nada */
+const isPhone=()=>navigator.userAgentData?.mobile===true||/iPhone|iPod|Android.*Mobile|Windows Phone|Mobile.*Firefox/i.test(navigator.userAgent)
+ ||(matchMedia('(pointer:coarse)').matches&&Math.min(screen.width,screen.height)<600);
+function welcome(){
+ if(isPhone())return signup();
+ screen('video',`<video src="bienvenida.mp4" playsinline preload="auto"></video><button class="go" data-g="play" hidden>▶ Ver bienvenida</button><button class="quiet" data-g="skip">Saltar</button>`,true);
+ const v=gate.querySelector('video'),btn=gate.querySelector('[data-g=play]'),next=()=>{if(gate.dataset.step==='video')signup()};
+ v.onended=next;v.onerror=next;
+ v.ontimeupdate=()=>{if(v.duration&&v.duration-v.currentTime<.9)next()};
+ gate.querySelector('[data-g=skip]').onclick=next;
+ btn.onclick=()=>{btn.hidden=true;v.play().catch(next)};
+ v.play().catch(()=>btn.hidden=false);
+}
+function signup(){
+ screen('signup',`<h2>Crea tu cuenta</h2><p>Se guarda solo en este dispositivo.</p>
+ <form><label>Tu nombre<input name="user" required maxlength="30" autocomplete="username"></label>
+ <label>Contraseña (mínimo 4 caracteres)<input name="pass" type="password" required minlength="4" autocomplete="new-password"></label>
+ <label>Repite la contraseña<input name="again" type="password" required autocomplete="new-password"></label>
+ <p class="err" role="alert"></p><button class="go" style="width:100%">Crear cuenta</button></form>`);
+ offerLink();
+ const f=gate.querySelector('.box:not(.ghost) form');
+ f.onsubmit=async e=>{e.preventDefault();
+  const name=f.user.value.trim(),pass=f.pass.value;
+  if(!name)return f.querySelector('.err').textContent='Escribe tu nombre.';
+  if(pass!==f.again.value)return f.querySelector('.err').textContent='Las contraseñas no coinciden.';
+  const salt=hex(crypto.getRandomValues(new Uint8Array(16))),alg=crypto.subtle?'pbkdf2':'simple';
+  account={name,salt,alg,hash:await passHash(pass,salt,alg),ready:false};
+  await tx('blobs','readwrite',s=>s.put(account,'account'));session.set(true);addSongsStep();
+ };
+}
+const ownSongs=()=>new Set(songs.map(s=>s.file||s.id)).size;
+function addSongsStep(){
+ screen('songs',`<h2>Añade tu música</h2><p>Elige al menos 3 canciones para empezar.</p><p><b class="n"></b></p><ul translate="no"></ul>
+ <button data-g="add">＋ Elegir canciones</button><button class="go" data-g="done">Entrar a NexPlay</button>`);
+ gate.querySelector('[data-g=add]').onclick=()=>$('#files').click();
+ gate.querySelector('[data-g=done]').onclick=async()=>{if(ownSongs()<MIN_SONGS)return;account.ready=true;await tx('blobs','readwrite',s=>s.put(account,'account'));closeGate()};
+ countSongs();
+}
+function countSongs(){
+ if(gate.dataset.step!=='songs'||!gate.isConnected)return;
+ const n=ownSongs();
+ gate.querySelector('.n').textContent=`${Math.min(n,MIN_SONGS)} de ${MIN_SONGS} canciones`;
+ gate.querySelector('ul').innerHTML=songs.map(s=>`<li>${esc(s.title)}</li>`).join('');
+ gate.querySelector('[data-g=done]').disabled=n<MIN_SONGS;
+}
+function login(){
+ screen('login',`<h2>Hola de nuevo</h2><p translate="no">${esc(account.name)}</p>
+ <form><label>Contraseña<input name="pass" type="password" required autocomplete="current-password"></label>
+ <p class="err" role="alert"></p><button class="go" style="width:100%">Entrar</button></form>
+ <button class="quiet" data-g="forgot">Olvidé mi contraseña</button>`);
+ const f=gate.querySelector('form'),forgot=gate.querySelector('[data-g=forgot]');
+ f.onsubmit=async e=>{e.preventDefault();
+  if(await passHash(f.pass.value,account.salt,account.alg)!==account.hash){f.pass.value='';return f.querySelector('.err').textContent='Contraseña incorrecta.'}
+  session.set(true);account.ready?closeGate():addSongsStep();
+ };
+ let sure=false;
+ forgot.onclick=()=>{
+  if(!sure){sure=true;forgot.textContent='Toca otra vez para BORRAR la cuenta y toda la música guardada aquí';return}
+  wipeAccount().catch(()=>{sure=false;f.querySelector('.err').textContent='No pude borrar la cuenta. Cierra NexPlay y vuelve a intentarlo.'});
+ };
+}
+async function startGate(){
+ if(!db){gate.remove();setTimeout(checkUpdate,900);return announceMonth()}
+ account=await tx('blobs','readonly',s=>s.get('account')).catch(()=>null)||null;
+ if(!account)return welcome();
+ if(!session.get())return login();
+ account.ready?closeGate():addSongsStep();
+}
+/* ---------- actualizador ---------- */
+/* al publicar una versión nueva: cambia estos dos valores y crea en GitHub un release con la misma etiqueta.
+   Las betas llevan «beta» en la etiqueta o la casilla «Set as a pre-release» */
+const VERSION='3.0.0-beta.1',BUILD_DATE='2026-12-31T20:44:02Z';
+const CODENAME='Ocean';
+const VERSION_NAME=VERSION.replace(/^[\d.]+/,`$& "${CODENAME}"`).replace(/-?beta[.-]?/i,' Beta ').trim();
+const REPO='breadandcheese138-rgb/NexPlay-Local-Music-Player-made-in-HTML';
+let newRelease=null,betaOn=store.get('nexplay-beta')==='1';
+const isBeta=r=>!!r.prerelease||/beta/i.test(r.tag_name+' '+(r.name||''));
+/* [mayor, menor, parche, estable, n.º de beta]: la 2.0.0 final va después de sus betas */
+function versionKey(t,beta){
+ /* un número pegado a una palabra («patch2») no es una versión: esas etiquetas se comparan por fecha */
+ const m=String(t).match(/(?<![a-z\d.])v?(\d+)(?:\.(\d+))?(?:\.(\d+))?/i);if(!m)return null;
+ return [+m[1],+(m[2]||0),+(m[3]||0),beta?0:1,beta?+(String(t).match(/beta\D{0,2}(\d+)/i)?.[1]||0):0];
+}
+const compareKeys=(a,b)=>{for(let i=0;i<5;i++)if(a[i]!==b[i])return a[i]-b[i];return 0};
+function isNewer(r){
+ const a=versionKey(r.tag_name,isBeta(r));
+ if(a)return compareKeys(a,versionKey(VERSION,/beta/i.test(VERSION)))>0;
+ return Date.parse(r.published_at)>Date.parse(BUILD_DATE); /* etiquetas sin número, como «patch» */
+}
+async function checkUpdate(manual){
+ let list;
+ try{
+  const res=await fetch(`https://api.github.com/repos/${REPO}/releases?per_page=30`,{headers:{Accept:'application/vnd.github+json'},cache:'no-store',signal:AbortSignal.timeout?.(8000)});
+  if(!res.ok)throw res.status;list=await res.json();if(!Array.isArray(list))throw 0;
+ }catch{if(manual)toast('No pude consultar GitHub. Inténtalo más tarde.');return}
+ const key=r=>versionKey(r.tag_name,isBeta(r))||[0,0,0,0,0];
+ newRelease=list.filter(r=>!r.draft&&(betaOn||!isBeta(r))&&isNewer(r)).sort((a,b)=>compareKeys(key(b),key(a))||Date.parse(b.published_at)-Date.parse(a.published_at))[0]||null;
+ renderSide();
+ if(!newRelease){if(manual)toast(`Tienes la última versión (${VERSION_NAME}).`);return}
+ let seen=null;try{seen=sessionStorage.getItem('nexplay-later')}catch{}
+ if(manual||(seen!==newRelease.tag_name&&!dlg.open))updateDialog(newRelease);
+}
+function updatesPanel(){
+ if(newRelease)return updateDialog(newRelease);
+ modal(`<h3>Actualizaciones</h3><p>Tienes la versión <b translate="no">${VERSION_NAME}</b>.</p>${betaBox()}
+ <div class="acts"><button class="btn" value="no">Cerrar</button><button type="button" class="btn primary" data-u="check">Buscar ahora</button></div>`);
+ wireBeta();
+ dlg.querySelector('[data-u=check]').onclick=()=>{dlg.close();checkUpdate(true)};
+}
+const betaBox=()=>`<label class="betabox"><input type="checkbox" data-u="beta"${betaOn?' checked':''}> <span>Recibir actualizaciones beta</span></label><p class="hint">Las betas traen novedades antes, pero pueden tener fallos.</p>`;
+function wireBeta(){
+ dlg.querySelector('[data-u=beta]').onchange=async e=>{
+  betaOn=e.target.checked;store.set('nexplay-beta',betaOn?'1':'0');
+  if(!betaOn&&newRelease&&isBeta(newRelease)){newRelease=null;dlg.close();renderSide()}
+ };
+}
+function updateDialog(r){
+ const url=String(r.html_url).startsWith('https://github.com/')?r.html_url:`https://github.com/${REPO}/releases`;
+ modal(`<h3>Hay una versión nueva</h3>
+ <p>Tienes la versión <b translate="no">${VERSION_NAME}</b>. La nueva es <b translate="no">${esc(r.tag_name)}</b>.</p>
+ <p>Actualizar es opcional. Pero si te quedas en esta versión, perderás muchas funciones y correcciones nuevas.</p>
+ <p>Antes de actualizar, guarda una copia de tu música.</p>${betaBox()}
+ <div class="acts"><button type="button" class="btn" data-u="backup">Guardar copia</button><button class="btn" value="no">Ahora no</button><a class="btn primary" data-u="go" href="${esc(url)}" target="_blank" rel="noopener">Ir a descargar</a></div>`);
+ wireBeta();
+ dlg.querySelector('[data-u=backup]').onclick=exportLibrary;
+ dlg.querySelector('[data-u=go]').onclick=()=>setTimeout(()=>dlg.close(),0);
+ dlg.addEventListener('close',()=>{try{sessionStorage.setItem('nexplay-later',r.tag_name)}catch{}},{once:true});
+}
+/* ========== Beta 2: ecualizador, configuración y modo concentración ========== */
+const readJSON=(k,d)=>{try{return{...d,...JSON.parse(store.get(k))}}catch{return{...d}}};
+const audioCtx=()=>{actx||=new(window.AudioContext||window.webkitAudioContext)();actx.resume();return actx};
+
+/* ---------- ecualizador ---------- */
+const BANDS=[31,62,125,250,500,1000,2000,4000,8000,16000];
+const EQ_PRESETS={plano:['Plano',[0,0,0,0,0,0,0,0,0,0]],graves:['Más graves',[7,6,4,2,0,0,0,0,0,0]],agudos:['Más agudos',[0,0,0,0,0,1,2,4,6,7]],
+ rock:['Rock',[5,4,3,1,-1,-1,1,3,4,4]],pop:['Pop',[-1,1,3,4,3,1,0,-1,-1,-1]],voz:['Voz',[-3,-2,-1,1,4,4,3,2,0,-1]],
+ clasica:['Clásica',[4,3,2,1,-1,-1,0,2,3,4]],electronica:['Electrónica',[5,4,2,0,-2,1,0,2,4,5]],acustica:['Acústica',[4,3,2,1,1,1,2,3,2,1]]};
+let eq=readJSON('nexplay-eq',{on:false,preset:'plano',g:EQ_PRESETS.plano[1]}),graph=null;
+if(!Array.isArray(eq.g)||eq.g.length!==10)eq.g=EQ_PRESETS.plano[1];
+eq.g=eq.g.map(v=>Math.max(-12,Math.min(12,+v||0)));
+const saveEQ=()=>store.set('nexplay-eq',JSON.stringify(eq));
+/* solo se crea si activas el ecualizador: una vez creado, el audio pasa por él hasta recargar */
+function buildGraph(){
+ if(graph)return true;
+ try{
+  const c=audioCtx(),src=c.createMediaElementSource(audio),pre=c.createGain();
+  const filters=BANDS.map((f,i)=>{const b=c.createBiquadFilter();b.type=i===0?'lowshelf':i===9?'highshelf':'peaking';b.frequency.value=f;b.Q.value=1.1;return b});
+  [src,pre,...filters,c.destination].reduce((a,b)=>(a.connect(b),b));
+  graph={pre,filters};return true;
+ }catch{toast('Este navegador no permite usar el ecualizador.');return false}
+}
+function applyEQ(){
+ if(!graph)return;
+ graph.filters.forEach((f,i)=>f.gain.value=eq.on?eq.g[i]:0);
+ /* se baja un poco el total para que subir bandas no distorsione */
+ graph.pre.gain.value=eq.on?10**(-Math.max(0,...eq.g)*.6/20):1;
+}
+function prepareAudio(s){
+ if(!eq.on&&!graph)return;
+ if(s.nd)audio.crossOrigin='anonymous';else audio.removeAttribute('crossorigin');
+ if(buildGraph()){applyEQ();actx.resume()}
+}
+audio.addEventListener('play',()=>{if(graph)actx.resume()});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&graph&&playing)actx.resume()});
+async function switchEQ(on){
+ eq.on=on;saveEQ();
+ if(on){
+  const s=songs.find(x=>x.id===current);
+  if(s?.nd&&audio.src&&!audio.crossOrigin){const t=audio.currentTime,was=playing;await play(current);audio.currentTime=t;if(!was)audio.pause()}
+  else if(buildGraph())actx.resume();
+ }
+ applyEQ();
+}
+function renderEQ(){
+ const name=v=>v>=1000?v/1000+'k':v;
+ $('#main').innerHTML=`<div class="head"><h2>Ecualizador</h2></div>
+ <div class="panel eqpanel"><label class="switch"><input type="checkbox" id="eq-on"${eq.on?' checked':''}> <span>Activar ecualizador</span></label>
+ <div class="chips">${Object.entries(EQ_PRESETS).map(([k,[t]])=>`<button class="btn${eq.preset===k?' primary':''}" data-eqp="${k}">${t}</button>`).join('')}</div>
+ <div class="eq${eq.on?'':' dim'}">${BANDS.map((f,i)=>`<div class="band"><output translate="no">${eq.g[i]>0?'+':''}${eq.g[i]}</output><div class="slot"><input type="range" min="-12" max="12" step="1" value="${eq.g[i]}" data-band="${i}" aria-label="${f} Hz"></div><span translate="no">${name(f)}</span></div>`).join('')}</div>
+ <p class="note">Funciona con tus archivos, Navidrome y Drive. No cambia el sonido de YouTube.</p>
+ <p class="note">En iPhone y iPad, con el ecualizador activado la música puede detenerse al bloquear la pantalla. Si pasa, desactívalo y vuelve a abrir NexPlay.</p></div>`;
+}
+
+/* ---------- reproducción: velocidad y temporizador para dormir ---------- */
+let rate=+store.get('nexplay-rate')||1,sleep={at:0,song:false,timer:0};
+function applyRate(){audio.defaultPlaybackRate=audio.playbackRate=rate;ytPlayer?.setPlaybackRate?.(rate)}
+applyRate();
+function setSleep(v){
+ clearTimeout(sleep.timer);sleep={at:0,song:v==='song',timer:0};
+ if(+v){sleep.at=Date.now()+v*60000;sleep.timer=setTimeout(sleepNow,v*60000)}
+}
+function sleepNow(){if(playing)toggle();setSleep('0');toast('Temporizador terminado: música en pausa.');if(view.type==='settings')renderSettings()}
+/* el navegador puede retrasar el temporizador con la pantalla apagada: se revisa también con la música */
+audio.addEventListener('timeupdate',()=>{if(sleep.at&&Date.now()>=sleep.at)sleepNow()});
+
+/* ---------- configuración ---------- */
+let calm=store.get('nexplay-calm')==='1';
+document.body.classList.toggle('calm',calm);
+function renderSettings(){
+ const themeNow=custom?'':store.get('theme')||'auto',left=sleep.at?Math.ceil((sleep.at-Date.now())/60000):0;
+ const opt=(v,t,cur)=>`<option value="${v}"${String(cur)===String(v)?' selected':''}>${t}</option>`;
+ $('#main').innerHTML=`<div class="head"><h2>Configuración</h2></div><div class="settings">
+ <div class="panel"><h3>Apariencia</h3>
+  <div class="chips">${[['light','Claro'],['dark','Oscuro'],['auto','Automático']].map(([v,t])=>`<button class="btn${themeNow===v?' primary':''}" data-cfg="mode" data-v="${v}">${t}</button>`).join('')}</div>
+  <div class="acts left"><button class="btn" data-view="themes">Temas</button><button class="btn" data-lang translate="no">${EN?'Español':'English'}</button><button class="btn" data-pets>${petsOn?'Mascotas sí':'Mascotas no'}</button></div>
+  <label class="switch"><input type="checkbox" data-cfg="calm"${calm?' checked':''}> <span>Reducir animaciones</span></label></div>
+ <div class="panel"><h3>Sonido y reproducción</h3>
+  <div class="acts left"><button class="btn" data-view="eq">Ecualizador</button><button class="btn" data-act="sounds">${soundsOn?'Sonidos sí':'Sonidos no'}</button></div>
+  <label>Velocidad<select data-cfg="rate">${[.75,.9,1,1.1,1.25,1.5].map(v=>opt(v,v+'×',rate)).join('')}</select></label>
+  ${fadeSetting()}
+  <label>Temporizador para dormir<select data-cfg="sleep">${opt('0','Apagado',sleep.at?'x':sleep.song?'song':'0')}${[15,30,45,60].map(v=>opt(v,v+' min','')).join('')}${opt('song','Al terminar la canción',sleep.song?'song':'')}${sleep.at?`<option value="x" selected>Quedan ${left} min</option>`:''}</select></label></div>
+ ${account?`<div class="panel"><h3>Cuenta</h3><p translate="no">${esc(account.name)}</p>
+  <div class="acts left"><button class="btn" data-cfg="name">Cambiar nombre</button><button class="btn" data-cfg="pass">Cambiar contraseña</button><button class="btn" data-act="lock">Cerrar sesión</button><button class="btn danger" data-act="delaccount">Borrar cuenta</button></div></div>`:''}
+ <div class="panel"><h3>Tus datos</h3><p class="note" id="usage"></p>
+  <div class="acts left"><button class="btn primary" data-act="backup-save">Guardar todo</button><button class="btn" data-act="backup-load">Cargar archivo</button><button class="btn" data-view="connect">Conectar y guardar</button></div></div>
+ <div class="panel"><h3>NexPlay</h3><p translate="no">${VERSION_NAME}</p>
+  <label class="switch"><input type="checkbox" data-cfg="beta"${betaOn?' checked':''}> <span>Recibir actualizaciones beta</span></label><p class="note">Las betas traen novedades antes, pero pueden tener fallos.</p>
+  ${autoSetting()}
+  <div class="acts left"><button class="btn" data-cfg="check">Buscar actualizaciones</button>${isPhone()?'':'<button class="btn" data-cfg="welcome">Ver la bienvenida</button>'}${standalone()?'':'<button class="btn" data-act="install">Instalar app</button>'}</div></div></div>`;
+ navigator.storage?.estimate?.().then(({usage})=>{const el=$('#usage');if(el&&usage!=null)el.textContent=`NexPlay ocupa ${(usage/1048576).toFixed(1)} MB en este dispositivo.`});
+}
+const saveAccount=()=>tx('blobs','readwrite',s=>s.put(account,'account'));
+/* diálogo que solo se cierra si onOk devuelve true */
+function checkedDialog(html,onOk){
+ modal(html);
+ dlg.querySelector('form').onsubmit=async e=>{
+  if(e.submitter?.value==='no')return;
+  e.preventDefault();
+  const error=await onOk();
+  if(error)dlg.querySelector('.err').textContent=error;else dlg.close();
+ };
+}
+function nameDialog(){
+ checkedDialog(`<h3>Cambiar nombre</h3><label for="nn">Tu nombre</label><input type="text" id="nn" maxlength="30" required value="${esc(account.name)}"><p class="err" role="alert"></p>${acts('Guardar')}`,async()=>{
+  const n=$('#nn').value.trim();if(!n)return'Escribe tu nombre.';
+  account.name=n;await saveAccount();renderSettings();
+ });
+}
+function passDialog(){
+ checkedDialog(`<h3>Cambiar contraseña</h3><label for="p0">Contraseña actual</label><input type="password" id="p0" required autocomplete="current-password"><label for="p1">Contraseña nueva (mínimo 4 caracteres)</label><input type="password" id="p1" required minlength="4" autocomplete="new-password"><label for="p2">Repite la contraseña</label><input type="password" id="p2" required autocomplete="new-password"><p class="err" role="alert"></p>${acts('Guardar')}`,async()=>{
+  if(await passHash($('#p0').value,account.salt,account.alg)!==account.hash)return'Contraseña incorrecta.';
+  if($('#p1').value!==$('#p2').value)return'Las contraseñas no coinciden.';
+  const salt=hex(crypto.getRandomValues(new Uint8Array(16))),alg=crypto.subtle?'pbkdf2':'simple';
+  Object.assign(account,{salt,alg,hash:await passHash($('#p1').value,salt,alg)});await saveAccount();toast('Contraseña cambiada.');
+ });
+}
+function replayWelcome(){
+ if(playing)toggle();
+ modal(`<h3>Bienvenida</h3><video class="replay" src="bienvenida.mp4" controls autoplay playsinline></video><div class="acts"><button class="btn" value="no">Cerrar</button></div>`);
+ const v=dlg.querySelector('video');dlg.addEventListener('close',()=>v.pause(),{once:true});
+}
+
+/* borrar la cuenta: se vacían los almacenes (borrar la base fallaba con otra pestaña abierta) */
+const channel=window.BroadcastChannel?new BroadcastChannel('nexplay'):null;
+/* sin db ya no se vuelve a guardar nada de lo que quedaba en memoria */
+function forget(){db=null;session.set(false);location.reload()}
+if(channel)channel.onmessage=e=>{if(e.data==='wiped')forget()};
+async function wipeAccount(){
+ const names=['songs','lists','blobs'];
+ await new Promise((res,rej)=>{const t=db.transaction(names,'readwrite');names.forEach(n=>t.objectStore(n).clear());t.oncomplete=res;t.onerror=t.onabort=()=>rej(t.error)});
+ try{['albumOrder','cloudDate','seenMonth','nexplay-focus','nexplay-goal'].forEach(k=>localStorage.removeItem(k))}catch{}
+ channel?.postMessage('wiped');forget();
+}
+function deleteAccountDialog(){
+ checkedDialog(`<h3>Borrar cuenta</h3><p>Se borran tu cuenta, tu música, tus playlists y tus temas guardados en este dispositivo. No se puede deshacer. Tus archivos originales no se tocan.</p><label for="dp">Contraseña</label><input type="password" id="dp" required autocomplete="current-password"><p class="err" role="alert"></p><div class="acts"><button type="button" class="btn" id="dbk">Guardar copia</button><button class="btn" value="no" formnovalidate>Cancelar</button><button class="btn danger" value="del">Borrar todo</button></div>`,async()=>{
+  if(await passHash($('#dp').value,account.salt,account.alg)!==account.hash){$('#dp').value='';return'Contraseña incorrecta.'}
+  try{await wipeAccount()}catch{return'No pude borrar la cuenta. Cierra NexPlay y vuelve a intentarlo.'}
+ });
+ $('#dbk').onclick=exportLibrary;
+}
+
+$('#main').addEventListener('click',e=>{
+ const p=e.target.closest('[data-eqp]');
+ if(p){eq.preset=p.dataset.eqp;eq.g=[...EQ_PRESETS[eq.preset][1]];switchEQ(true).then(()=>{if(view.type==='eq')renderEQ()});return}
+ const b=e.target.closest('button[data-cfg]');if(!b)return;
+ const k=b.dataset.cfg;
+ if(k==='mode'){custom=null;const v=b.dataset.v;if(v==='auto'){try{localStorage.removeItem('theme')}catch{}}else store.set('theme',v);applyTheme();persist();renderSide();renderSettings()}
+ if(k==='name')nameDialog();
+ if(k==='pass')passDialog();
+ if(k==='check')lookForUpdate().then(found=>found?applyUpdate(true):checkUpdate(true));
+ if(k==='welcome')replayWelcome();
+});
+$('#main').addEventListener('input',e=>{
+ const i=e.target.dataset.band;if(i===undefined)return;
+ eq.g[i]=+e.target.value;eq.preset='';saveEQ();applyEQ();
+ e.target.closest('.band').querySelector('output').textContent=(eq.g[i]>0?'+':'')+eq.g[i];
+ document.querySelectorAll('[data-eqp]').forEach(b=>b.classList.remove('primary'));
+});
+$('#main').addEventListener('change',e=>{
+ const el=e.target;
+ if(el.id==='eq-on')switchEQ(el.checked).then(()=>{if(view.type==='eq')renderEQ()});
+ else if(el.dataset.band!==undefined){if(!eq.on)switchEQ(true).then(()=>{if(view.type==='eq')renderEQ()})}
+ else if(el.dataset.cfg==='calm'){calm=el.checked;store.set('nexplay-calm',calm?'1':'0');document.body.classList.toggle('calm',calm)}
+ else if(el.dataset.cfg==='rate'){rate=+el.value;store.set('nexplay-rate',rate);applyRate()}
+ else if(el.dataset.cfg==='sleep'){if(el.value!=='x'){setSleep(el.value);renderSettings()}}
+ else if(el.dataset.cfg==='beta'){betaOn=el.checked;store.set('nexplay-beta',betaOn?'1':'0');if(!betaOn&&newRelease&&isBeta(newRelease)){newRelease=null;renderSide()}}
+});
+
+/* ---------- modo concentración ---------- */
+const focusBox=$('#focus');
+let fc=readJSON('nexplay-focus',{work:25,rest:5,pause:false,noise:'none',level:30});
+const saveFocus=()=>store.set('nexplay-focus',JSON.stringify(fc));
+const minutes=(v,d)=>Math.max(1,Math.min(180,Math.round(+v)||d));
+let pomo={phase:'work',left:0,end:0,rounds:0},clockTimer=0,noise=null,resumeAfterRest=false;
+const phaseSec=()=>(pomo.phase==='work'?minutes(fc.work,25):minutes(fc.rest,5))*60;
+pomo.left=phaseSec();
+function paintFocus(){
+ if(pomo.end){pomo.left=Math.max(0,Math.ceil((pomo.end-Date.now())/1000));if(!pomo.left)return nextPhase(true)}
+ $('#f-clock').textContent=new Date().toLocaleTimeString(LANG,{hour:'2-digit',minute:'2-digit'});
+ $('#f-time').textContent=String(Math.floor(pomo.left/60)).padStart(2,'0')+':'+String(pomo.left%60).padStart(2,'0');
+ $('#f-phase').textContent=pomo.phase==='work'?'Concentración':'Descanso';
+ $('#f-rounds').textContent=`Rondas completadas: ${pomo.rounds}`;
+ $('#f-go').textContent=pomo.end?'Pausar':'Empezar';
+ const s=songs.find(x=>x.id===current);$('#f-song').textContent=s?`${s.title} · ${artistsOf(s).join(', ')}`:'';
+ $('#f-ring').style.setProperty('--p',1-pomo.left/phaseSec());
+}
+function chime(){
+ if(!soundsOn)return;
+ try{const c=audioCtx();[523,659,784].forEach((f,i)=>{const o=c.createOscillator(),g=c.createGain(),t=c.currentTime+i*.18;o.frequency.value=f;g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.12,t+.02);g.gain.exponentialRampToValueAtTime(.0001,t+.9);o.connect(g).connect(c.destination);o.start(t);o.stop(t+1)})}catch{}
+}
+function nextPhase(done){
+ const running=!!pomo.end;
+ if(done&&pomo.phase==='work')pomo.rounds++;
+ pomo.phase=pomo.phase==='work'?'rest':'work';pomo.left=phaseSec();pomo.end=running?Date.now()+pomo.left*1000:0;
+ if(done){chime();toast(pomo.phase==='rest'?'Toca descansar.':'Volvemos a concentrarnos.')}
+ if(fc.pause&&pomo.phase==='rest'&&playing){resumeAfterRest=true;toggle()}
+ else if(pomo.phase==='work'&&resumeAfterRest){resumeAfterRest=false;if(!playing)toggle()}
+ paintFocus();
+}
+/* sonidos de fondo generados aquí mismo: no necesitan internet */
+function stopNoise(){noise?.nodes.forEach(n=>{try{n.stop()}catch{}});noise?.out.disconnect();noise=null}
+function startNoise(){
+ stopNoise();if(fc.noise==='none')return;
+ try{
+  const c=audioCtx(),len=c.sampleRate*6,buf=c.createBuffer(1,len,c.sampleRate),d=buf.getChannelData(0);
+  let last=0;for(let i=0;i<len;i++){const w=Math.random()*2-1;if(fc.noise==='rain')d[i]=w*.25+(Math.random()<.0008?w*.7:0);else{last=(last+.02*w)/1.02;d[i]=last*3.5}}
+  const src=c.createBufferSource();src.buffer=buf;src.loop=true;
+  const filter=c.createBiquadFilter();filter.type='lowpass';filter.frequency.value=fc.noise==='rain'?5000:fc.noise==='waves'?900:500;
+  const swell=c.createGain(),out=c.createGain();out.gain.value=fc.level/100;
+  src.connect(filter).connect(swell).connect(out).connect(c.destination);src.start();
+  const nodes=[src];
+  if(fc.noise==='waves'){swell.gain.value=.6;const lfo=c.createOscillator(),depth=c.createGain();lfo.frequency.value=.11;depth.gain.value=.4;lfo.connect(depth).connect(swell.gain);lfo.start();nodes.push(lfo)}
+  noise={out,nodes};
+ }catch{toast('Este navegador no permite generar el sonido de fondo.')}
+}
+function openFocus(){
+ if(!focusBox.hidden)return;
+ closeFull();setMenu(false);$('#nex').hidden=true;
+ focusBox.hidden=false;document.body.classList.add('focus');$('#f-ctrl').append(controls);
+ $('#f-work').value=fc.work;$('#f-rest').value=fc.rest;$('#f-pause').checked=fc.pause;$('#f-noise').value=fc.noise;$('#f-level').value=fc.level;$('#f-goal').value=store.get('nexplay-goal')||'';
+ [...document.body.children].forEach(el=>{if(!['focus','toast','dlg','ytbox','vbox'].includes(el.id)&&el.tagName!=='SCRIPT')el.inert=true});
+ startNoise();paintFocus();clockTimer=setInterval(paintFocus,500);
+}
+function closeFocus(){
+ if(focusBox.hidden)return;
+ if(pomo.end){pomo.left=Math.max(1,Math.ceil((pomo.end-Date.now())/1000));pomo.end=0}
+ clearInterval(clockTimer);stopNoise();resumeAfterRest=false;
+ focusBox.hidden=true;document.body.classList.remove('focus');$('footer').insertBefore(controls,volume);
+ [...document.body.children].forEach(el=>el.inert=false);
+}
+$('#f-exit').onclick=closeFocus;
+$('#f-go').onclick=()=>{if(pomo.end){pomo.left=Math.max(1,Math.ceil((pomo.end-Date.now())/1000));pomo.end=0}else{pomo.end=Date.now()+pomo.left*1000;if(graph||soundsOn)audioCtx()}paintFocus()};
+$('#f-skip').onclick=()=>nextPhase(false);
+$('#f-reset').onclick=()=>{pomo={phase:'work',left:0,end:0,rounds:0};pomo.left=phaseSec();paintFocus()};
+$('#f-music').onclick=()=>{
+ const list=moodSongs('concentrar'),pick=list.length?list:songs.filter(s=>!s.video);
+ if(!pick.length)return toast('Tu biblioteca está vacía. Añade música y vuelve a pedirme.');
+ const ids=shuffled(pick).map(s=>s.id);play(ids[0],ids);
+ if(!list.length)toast('No hay canciones marcadas para concentrarte: va una mezcla.');
+};
+focusBox.addEventListener('change',e=>{
+ const el=e.target;
+ if(el.id==='f-work'||el.id==='f-rest'){const k=el.id.slice(2);fc[k]=el.value=minutes(el.value,k==='work'?25:5);if(!pomo.end&&(pomo.phase==='work')===(k==='work'))pomo.left=phaseSec();paintFocus()}
+ else if(el.id==='f-pause')fc.pause=el.checked;
+ else if(el.id==='f-noise'){fc.noise=el.value;startNoise()}
+ else if(el.id==='f-goal')store.set('nexplay-goal',el.value);
+ saveFocus();
+});
+$('#f-level').oninput=e=>{fc.level=+e.target.value;if(noise)noise.out.gain.value=fc.level/100;saveFocus()};
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!dlg.open)closeFocus()});
+document.addEventListener('click',e=>{if(e.target.closest('[data-focus]')){setMenu(false);openFocus()}});
+
+/* ========== 2.1.0: favoritos, cola de reproducción y transición suave ========== */
+
+/* ---------- favoritos ---------- */
+const heartBtn=(s,cls='btn')=>`<button class="${cls} fav${s.fav?' on':''}" data-fav="${s.id}" aria-pressed="${!!s.fav}" aria-label="${s.fav?'Quitar de favoritos':'Añadir a favoritos'}" title="${s.fav?'Quitar de favoritos':'Añadir a favoritos'}">${ic(s.fav?'heartfull':'heart')}</button>`;
+const favSongs=()=>songs.filter(s=>s.fav).sort((a,b)=>b.fav-a.fav);
+async function toggleFav(id){
+ const s=songs.find(x=>x.id===id);if(!s)return;
+ if(s.fav)delete s.fav;else s.fav=Date.now();
+ renderRows();renderNow();await save('songs',s);
+}
+
+/* ---------- cola de reproducción ---------- */
+let unshuffled=null;
+function setQueue(ids,first){
+ queue=[...new Set(ids)];
+ unshuffled=shuffle?[...queue]:null;
+ if(shuffle)queue=[first,...shuffled(queue.filter(x=>x!==first))];
+}
+function setShuffle(){
+ if(shuffle){unshuffled=[...queue];if(queue.includes(current))queue=[current,...shuffled(queue.filter(x=>x!==current))];else queue=shuffled(queue)}
+ else if(unshuffled){const now=new Set(queue);queue=[...unshuffled.filter(x=>now.has(x)),...queue.filter(x=>!unshuffled.includes(x))];unshuffled=null}
+ if(view.type==='queue')renderQueue();
+}
+function enqueue(ids,asNext){
+ if(!current){if(ids.length)play(ids[0],ids);return}
+ ids=ids.filter(x=>x!==current);if(!ids.length)return toast('Esa canción ya está sonando.');
+ queue=queue.filter(x=>!ids.includes(x));
+ let i=queue.indexOf(current);if(i<0){queue.unshift(current);i=0}
+ asNext?queue.splice(i+1,0,...ids):queue.push(...ids);
+ toast(asNext?'Sonará después.':'Añadida a la cola.');
+ if(view.type==='queue')renderQueue();
+}
+const upcoming=()=>queue.slice(queue.indexOf(current)+1).map(id=>songs.find(s=>s.id===id)).filter(Boolean);
+function renderQueue(){
+ const now=songs.find(s=>s.id===current),l=upcoming(),shown=l.slice(0,100);
+ const row=(s,i)=>`<div class="qrow${s.id===current?' playing':''}">${coverHTML(s.cover,s.yt?'▶':ic('song'))}<button class="qname" data-q="play" data-id="${s.id}" translate="no"><span class="title">${esc(s.title)}</span><span class="sub">${esc(artistsOf(s).join(', '))}</span></button>${s.id===current?'':`<button class="btn" data-q="up" data-id="${s.id}" aria-label="Subir"${i?'':' disabled'}>▲</button><button class="btn" data-q="down" data-id="${s.id}" aria-label="Bajar"${i<l.length-1?'':' disabled'}>▼</button><button class="btn" data-q="out" data-id="${s.id}" aria-label="Quitar de la cola">✕</button>`}</div>`;
+ $('#main').innerHTML=`<div class="head"><h2>Cola</h2>${l.length?'<button class="btn" data-q="clear">Vaciar cola</button>':''}</div>`+
+ (now?`<h3 class="sec">Sonando ahora</h3>${row(now,0)}<h3 class="sec">A continuación</h3>${shown.length?shown.map(row).join(''):'<p class="note">No hay más canciones en la cola.</p>'}${l.length>100?`<p class="note">Y ${l.length-100} más.</p>`:''}${repeat===1&&queue.length>1?'<p class="note">Al terminar, la cola vuelve a empezar.</p>':''}`
+ :'<div class="empty"><b>La cola está vacía</b>Pon una canción y aquí verás lo que sigue.</div>');
+}
+$('#main').addEventListener('click',e=>{
+ const b=e.target.closest('[data-q]');if(!b)return;
+ const{q,id}=b.dataset,i=queue.indexOf(id),first=queue.indexOf(current)+1;
+ if(q==='play')return id===current?toggle():play(id);
+ if(q==='clear')queue=current?queue.slice(0,first):[];
+ if(q==='out')queue.splice(i,1);
+ if(q==='up'&&i>first)moveItem(queue,i,i-1);
+ if(q==='down')moveItem(queue,i,i+1);
+ renderQueue();
+});
+/* fase de captura: la pantalla completa frena sus clics antes de que lleguen al documento */
+document.addEventListener('click',e=>{
+ const f=e.target.closest('[data-fav]');if(f){toggleFav(f.dataset.fav);return}
+ if(e.target.closest('[data-queue]'))go({type:'queue'});
+},true);
+
+/* ---------- transición suave ---------- */
+let fadeSec=+store.get('nexplay-fade')||0,fade=null,handover=false,ghost=null,ghostWired=false;
+/* en iPhone y iPad el volumen de un audio no se puede cambiar desde la página */
+const canFade=(()=>{const a=new Audio();a.volume=.5;return a.volume===.5})();
+const userVolume=()=>$('#vol').value/100;
+function nextId(){
+ const i=queue.indexOf(current);if(i<0||queue.length<2)return null;
+ return i===queue.length-1?(repeat===1?queue[0]:null):queue[i+1];
+}
+function endFade(){
+ if(!fade||handover)return;
+ clearInterval(fade.timer);URL.revokeObjectURL(fade.old);ghost.pause();ghost.removeAttribute('src');ghost.load();
+ audio.volume=userVolume();fade=null;
+}
+/* un segundo reproductor, preparado unos segundos antes, termina la canción que sale */
+function prepareGhost(){
+ if(ghost?.dataset.from===audio.src)return;
+ ghost||=new Audio();ghost.preload='auto';ghost.dataset.from=audio.src;
+ if(audio.crossOrigin)ghost.crossOrigin=audio.crossOrigin;else ghost.removeAttribute('crossorigin');
+ if(graph&&!ghostWired){actx.createMediaElementSource(ghost).connect(graph.pre);ghostWired=true}
+ ghost.src=audio.src;
+}
+async function crossfade(seconds){
+ const from=audio.src;
+ ghost.currentTime=audio.currentTime;ghost.volume=audio.volume;ghost.playbackRate=rate;
+ try{await ghost.play()}catch{return}
+ if(audio.src!==from||audio.paused){ghost.pause();return}
+ /* la dirección del archivo que sale se libera al terminar la mezcla, no al cambiar de canción */
+ const old=url;url=null;
+ fade={old,start:Date.now(),timer:0};
+ handover=true;audio.volume=0;next(true);handover=false;
+ fade.timer=setInterval(()=>{
+  const k=Math.min(1,(Date.now()-fade.start)/(seconds*1000)),v=userVolume();
+  audio.volume=v*Math.sin(k*Math.PI/2);ghost.volume=v*Math.cos(k*Math.PI/2);
+  if(k>=1)endFade();
+ },50);
+}
+let starting=false;
+audio.addEventListener('timeupdate',async()=>{
+ if(!fadeSec||!canFade||fade||starting||audio.paused||repeat===2||sleep.song)return;
+ const d=audio.duration,left=(d-audio.currentTime)/rate,s=songs.find(x=>x.id===current),n=songs.find(x=>x.id===nextId());
+ /* no se mezclan videos ni canciones muy cortas */
+ if(!isFinite(d)||d<fadeSec*3||!s||!n||s.video||s.yt||n.video||n.yt||left>fadeSec+4||left<1)return;
+ prepareGhost();
+ if(left<=fadeSec&&ghost.readyState>=2){starting=true;await crossfade(left);starting=false}
+});
+function fadeSetting(){
+ return canFade?`<label>Transición entre canciones<select data-cfg="fade">${[[0,'Apagada'],[3,'3 segundos'],[6,'6 segundos'],[10,'10 segundos']].map(([v,t])=>`<option value="${v}"${fadeSec===v?' selected':''}>${t}</option>`).join('')}</select></label>`
+ :'<p class="note">La transición entre canciones no está disponible en iPhone ni iPad.</p>';
+}
+$('#main').addEventListener('change',e=>{if(e.target.dataset.cfg==='fade'){fadeSec=+e.target.value;store.set('nexplay-fade',fadeSec);if(!fadeSec)endFade()}});
+
+/* ========== 2.2.0: actualizaciones automáticas y cuenta dentro del archivo .nexplay ========== */
+
+/* ---------- actualizaciones automáticas ----------
+   Solo cuando NexPlay está publicado en una web: se mira el app.js del servidor y, si es más nuevo, se recarga.
+   Abierto con doble clic no puede cambiar sus propios archivos: ahí sigue el aviso de releases. */
+const hosted=location.protocol.startsWith('http');
+let autoUp=store.get('nexplay-auto')!=='0',pending=null,lastLook=0;
+async function lookForUpdate(){
+ if(!hosted)return false;
+ lastLook=Date.now();
+ try{
+  const text=await(await fetch('app.js?v='+lastLook,{cache:'no-store'})).text();
+  const m=text.match(/^const VERSION='([^']+)',BUILD_DATE='([^']+)';/m);if(!m)return false;
+  const[,version,date]=m,d=compareKeys(versionKey(version,/beta/i.test(version)),versionKey(VERSION,/beta/i.test(VERSION)));
+  if(/beta/i.test(version)&&!betaOn&&!/beta/i.test(VERSION)){pending=null;return false}
+  pending=d>0||(d===0&&Date.parse(date)>Date.parse(BUILD_DATE))?{version,date}:null;
+ }catch{return false}
+ if(pending){renderSide();applyUpdate()}
+ return !!pending;
+}
+/* nunca se recarga en medio de algo: música, ventanas, concentración, primer uso o escribiendo */
+const busy=()=>playing||dlg.open||!$('#focus').hidden||!$('#nex').hidden||!!document.querySelector('#gate:not(.out) form, #gate[data-step=songs]:not(.out)')
+ ||!!document.activeElement?.matches('input:not([type=checkbox]):not([type=range]),textarea');
+async function applyUpdate(force){
+ if(!pending||(!force&&(!autoUp||busy())))return;
+ let tried=null;try{tried=sessionStorage.getItem('nexplay-tried')}catch{}
+ if(!force&&tried===pending.date)return; /* si al recargar sigue igual, no se insiste */
+ try{sessionStorage.setItem('nexplay-tried',pending.date)}catch{}
+ try{await Promise.all(['./','index.html','styles.css','app.js','sw.js','manifest.webmanifest'].map(f=>fetch(f,{cache:'reload'})));
+  await(await navigator.serviceWorker?.getRegistration())?.update()}catch{if(force)toast('No pude descargar la actualización. Revisa tu internet.');return}
+ toast('Actualizando NexPlay…');saveStats();setTimeout(()=>location.reload(),900);
+}
+setTimeout(lookForUpdate,4000);
+setInterval(()=>{if(pending)applyUpdate();else if(Date.now()-lastLook>30*60000)lookForUpdate()},20000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&Date.now()-lastLook>60000)lookForUpdate()});
+function autoSetting(){
+ return hosted?`<label class="switch"><input type="checkbox" data-cfg="auto"${autoUp?' checked':''}> <span>Actualizaciones automáticas</span></label><p class="note">NexPlay se actualiza solo cuando no está sonando música.</p>`
+ :'<p class="note">Las actualizaciones automáticas necesitan abrir NexPlay desde una dirección web, no con doble clic.</p>';
+}
+$('#main').addEventListener('change',e=>{if(e.target.dataset.cfg==='auto'){autoUp=e.target.checked;store.set('nexplay-auto',autoUp?'1':'0');if(autoUp)applyUpdate()}});
+
+/* ---------- cuenta y contraseñas dentro del .nexplay (cifradas con tu contraseña) ---------- */
+const b64=b=>btoa(String.fromCharCode(...new Uint8Array(b)));
+const unb64=t=>Uint8Array.from(atob(t),c=>c.charCodeAt(0));
+async function vaultKey(pass,salt){
+ const base=await crypto.subtle.importKey('raw',new TextEncoder().encode(pass),'PBKDF2',false,['deriveKey']);
+ return crypto.subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',salt,iterations:600000},base,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
+}
+async function sealVault(pass){
+ const salt=crypto.getRandomValues(new Uint8Array(16)),iv=crypto.getRandomValues(new Uint8Array(12));
+ const secret={name:account.name,nd:sources.nd,drive:sources.drive};
+ const data=await crypto.subtle.encrypt({name:'AES-GCM',iv},await vaultKey(pass,salt),new TextEncoder().encode(JSON.stringify(secret)));
+ return{v:1,salt:b64(salt),iv:b64(iv),data:b64(data)};
+}
+async function openVault(vault,pass){
+ const data=await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(vault.iv)},await vaultKey(pass,unb64(vault.salt)),unb64(vault.data));
+ return JSON.parse(new TextDecoder().decode(data));
+}
+async function readVault(file){
+ try{
+  const head=new Uint8Array(await file.slice(0,12).arrayBuffer());if(txt(head.subarray(0,8))!==MAGIC)return null;
+  const v=JSON.parse(await file.slice(12,12+view32(head,8,true)).text()).vault;
+  return v&&v.v===1&&[v.salt,v.iv,v.data].every(x=>typeof x==='string')?v:null;
+ }catch{return null}
+}
+/* deja en este dispositivo la cuenta y las conexiones que venían en el archivo */
+async function adopt(secret,pass){
+ const salt=hex(crypto.getRandomValues(new Uint8Array(16))),alg='pbkdf2';
+ account={name:str(secret.name).slice(0,30)||'NexPlay',salt,alg,hash:await passHash(pass,salt,alg),ready:true};
+ await saveAccount();
+ const n=secret.nd;
+ if(!sources.nd&&n&&/^https?:\/\//i.test(n.url)&&[n.user,n.salt,n.token].every(x=>typeof x==='string'))sources.nd={url:n.url,user:n.user,salt:n.salt,token:n.token};
+ if(!sources.drive.client&&typeof secret.drive?.client==='string')sources.drive.client=secret.drive.client;
+ await persistSources();
+}
+function saveDialog(){
+ if(!account||!crypto.subtle)return exportLibrary();
+ checkedDialog(`<h3>Guardar todo</h3><label class="betabox"><input type="checkbox" id="vk"> <span>Incluir mi cuenta y mis contraseñas</span></label>
+ <p class="hint">Van cifradas con tu contraseña de NexPlay (incluye la conexión con Navidrome). Si alguien consigue el archivo y tu contraseña es corta, podría adivinarla: usa una larga.</p>
+ <label for="vp">Contraseña (solo si marcas la casilla)</label><input type="password" id="vp" autocomplete="current-password"><p class="err" role="alert"></p>${acts('Guardar')}`,async()=>{
+  if(!$('#vk').checked){exportLibrary();return}
+  const pass=$('#vp').value;
+  if(await passHash(pass,account.salt,account.alg)!==account.hash)return'Contraseña incorrecta.';
+  exportLibrary(await sealVault(pass));
+ });
+}
+sourceActions['backup-save']=saveDialog;
+async function loadBackup(file){
+ const vault=await readVault(file);
+ if(!await importLibrary(file)||!vault||!crypto.subtle)return;
+ checkedDialog(`<h3>Vincular cuenta</h3><p>Este archivo trae una cuenta. Si escribes su contraseña, este dispositivo usará ese nombre, esa contraseña y sus conexiones.</p><label for="vp">Contraseña del archivo</label><input type="password" id="vp" required autocomplete="current-password"><p class="err" role="alert"></p>${acts('Vincular')}`,async()=>{
+  const pass=$('#vp').value;let secret;
+  try{secret=await openVault(vault,pass)}catch{return'Contraseña incorrecta.'}
+  await adopt(secret,pass);toast('Cuenta vinculada.');if(sources.nd)ndSync();refresh();
+ });
+}
+/* en un dispositivo nuevo: entrar directo con el archivo, sin crear otra cuenta */
+function linkStep(file,vault){
+ screen('link',`<h2>Vincular tu cuenta</h2><p>Escribe la contraseña de la cuenta guardada en el archivo.</p>
+ <form><label>Contraseña<input name="pass" type="password" required autocomplete="current-password"></label>
+ <p class="err" role="alert"></p><button class="go" style="width:100%">Entrar</button></form><button class="quiet" data-g="back">Volver</button>`);
+ const f=gate.querySelector('.box:not(.ghost) form'),err=f.querySelector('.err');
+ gate.querySelector('.box:not(.ghost) [data-g=back]').onclick=signup;
+ f.onsubmit=async e=>{e.preventDefault();
+  const pass=f.pass.value,go=f.querySelector('.go');let secret;
+  go.disabled=true;err.textContent='';
+  try{secret=await openVault(vault,pass)}catch{go.disabled=false;f.pass.value='';return err.textContent='Contraseña incorrecta.'}
+  if(!await importLibrary(file)){go.disabled=false;return err.textContent='No pude leer el archivo de guardado.'}
+  await adopt(secret,pass);closeGate();if(sources.nd)ndSync();
+ };
+}
+function offerLink(){
+ if(!crypto.subtle)return;
+ const box=gate.querySelector('.box:not(.ghost)');
+ box.insertAdjacentHTML('beforeend','<button class="quiet" data-g="link">Ya tengo un archivo .nexplay</button><input type="file" accept=".nexplay" hidden><p class="err" role="alert"></p>');
+ const input=box.querySelector('input[type=file]'),err=box.lastElementChild;
+ box.querySelector('[data-g=link]').onclick=()=>input.click();
+ input.onchange=async()=>{
+  const file=input.files[0];input.value='';if(!file)return;
+  const vault=await readVault(file);
+  if(vault)linkStep(file,vault);else err.textContent='Ese archivo no incluye una cuenta. Créala y luego cárgalo desde «Conectar y guardar».';
+ };
+}
+
 /* ---------- eventos ---------- */
 function setTheme(t){document.documentElement.dataset.theme=t;store.set('theme',t)}
 function animateIn(){const m=$('#main');m.querySelectorAll('.row,.tile').forEach((el,i)=>el.style.setProperty('--i',Math.min(i,12)));m.classList.add('enter');clearTimeout(m._a);m._a=setTimeout(()=>m.classList.remove('enter'),900)}
-function go(v){closeFull();view=v;query='';selected.clear();render();$('#main').scrollTop=0;animateIn()}
+function go(v){closeFull();closeFocus();view=v;query='';selected.clear();render();$('#main').scrollTop=0;animateIn()}
 document.addEventListener('click',e=>{
  if(e.target.closest('dialog,footer'))return;
  const t=e.target.closest('[data-mood],[data-album],[data-view],[data-list],[data-artist],[data-act]');if(!t)return;
@@ -1389,10 +2068,14 @@ document.addEventListener('click',e=>{
  ({add:()=>$('#files').click(),folder:()=>$('#folder').click(),youtube:youtubeDialog,newlist:()=>listDialog(),editlist:()=>listDialog(lists.find(x=>x.id===view.id)),addto:pickSongs,
   theme:()=>{const t=document.documentElement.dataset.theme==='dark'?'light':'dark';custom=null;setTheme(t);applyTheme();persist();render()},
   playsong:()=>play(id,visible().map(s=>s.id)),edit:()=>editSong(id),
-  'sel-list':selToList,'sel-artist':selArtist,'sel-album':selAlbum,'sel-mood':selMood,moodplay:()=>toast(playMood(view.mood)),autoorder:autoOrder,rescan,move:()=>moveSong(id,+d.dir),amove:()=>moveAlbum(d.key,+d.dir),'sel-del':()=>confirmDelete([...selected]),'sel-clear':()=>{selected.clear();renderRows()},
+  'sel-list':selToList,'sel-next':()=>{enqueue([...selected],true);selected.clear();renderRows()},'sel-queue':()=>{enqueue([...selected],false);selected.clear();renderRows()},'sel-artist':selArtist,'sel-album':selAlbum,'sel-mood':selMood,moodplay:()=>toast(playMood(view.mood)),autoorder:autoOrder,rescan,move:()=>moveSong(id,+d.dir),amove:()=>moveAlbum(d.key,+d.dir),'sel-del':()=>confirmDelete([...selected]),'sel-clear':()=>{selected.clear();renderRows()},
   'sel-out':async()=>{const p=lists.find(x=>x.id===view.id);p.songs=p.songs.filter(x=>!selected.has(x));selected.clear();await save('lists',p);render()}
  })[d.act]?.();
  flowActions[d.act]?.(d);
+ if(d.act==='install')install();
+ if(d.act==='update')pending?applyUpdate(true):updatesPanel();
+ if(d.act==='lock')lock();
+ if(d.act==='delaccount')deleteAccountDialog();
  sourceActions[d.act]?.();
  themeActions[d.act]?.(d.act==='th-preset'?+d.i:d.i);
 });
@@ -1405,7 +2088,7 @@ $('#folder').onchange=async e=>{
 };
 $('#vclose').onclick=()=>{audio.pause();$('#vbox').classList.add('off')};
 audio.addEventListener('play',()=>{if(songs.find(s=>s.id===current)?.video)$('#vbox').classList.remove('off')});
-pick('#backup',importLibrary);pick('#applexml',importAppleXML);
+pick('#backup',f=>loadBackup(f));pick('#applexml',importAppleXML);
 $('#main').addEventListener('change',e=>{if(e.target.id==='asort'){albumSort=e.target.value;store.set('albumSort',albumSort);renderAlbums()}});
 /* arrastrar para acomodar */
 let dragged=null;
@@ -1413,14 +2096,14 @@ $('#main').addEventListener('dragstart',e=>{const el=e.target.closest?.('[data-d
 $('#main').addEventListener('dragover',e=>{if(dragged!==null&&e.target.closest('[data-drag]'))e.preventDefault()});
 $('#main').addEventListener('drop',e=>{const el=e.target.closest('[data-drag]');if(dragged===null||!el)return;e.preventDefault();e.stopPropagation();const from=dragged;dragged=null;view.type==='albums'?moveAlbum(from,el.dataset.drag):moveSong(from,el.dataset.drag)});
 $('#main').addEventListener('dragend',()=>dragged=null);
-$('#files').onchange=async e=>{const f=[...e.target.files];e.target.value='';await addFiles(f)};
+$('#files').onchange=async e=>{const f=[...e.target.files];e.target.value='';await addFiles(f);countSongs()};
 document.addEventListener('dragover',e=>{if(e.dataTransfer.types.includes('Files')){e.preventDefault();document.body.classList.add('drag')}});
 document.addEventListener('dragleave',e=>{if(!e.relatedTarget)document.body.classList.remove('drag')});
-document.addEventListener('drop',e=>{e.preventDefault();document.body.classList.remove('drag'); if(dlg.open)return;
+document.addEventListener('drop',e=>{e.preventDefault();document.body.classList.remove('drag'); if(dlg.open||(gate.isConnected&&gate.dataset.step!=='songs'))return;
  const items=[...e.dataTransfer.items].filter(i=>i.kind==='file').map(i=>({entry:i.webkitGetAsEntry?.(),file:i.getAsFile()}));
  if(items.some(i=>i.entry?.isDirectory))dropped(items.map(i=>i.entry).filter(Boolean),items.filter(i=>!i.entry?.isDirectory).map(i=>i.file).filter(Boolean));
- else if(e.dataTransfer.files.length)addFiles(e.dataTransfer.files)});
-document.addEventListener('keydown',e=>{if(e.code==='Space'&&!dlg.open&&!e.target.closest('input,textarea,select,button,video')){e.preventDefault();toggle()}});
+ else if(e.dataTransfer.files.length)addFiles(e.dataTransfer.files).then(countSongs)});
+document.addEventListener('keydown',e=>{if(e.code==='Space'&&!gate.isConnected&&!dlg.open&&!e.target.closest('input,textarea,select,button,video')){e.preventDefault();toggle()}});
 
 (async()=>{
  setTheme(store.get('theme')||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'));
@@ -1431,5 +2114,5 @@ document.addEventListener('keydown',e=>{if(e.code==='Space'&&!dlg.open&&!e.targe
  if(saved){custom=saved.active||null;myThemes=saved.mine||[];applyTheme()}
  sources=(db&&await tx('blobs','readonly',s=>s.get('sources')).catch(()=>null))||sources;
  stats=(db&&await tx('blobs','readonly',s=>s.get('stats')).catch(()=>null))||{};
- refresh();animateIn();announceMonth();
+ refresh();await startGate();
 })();

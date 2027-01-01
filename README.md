@@ -14,6 +14,53 @@ Luego abre `http://localhost:8000`.
 
 También se puede publicar con GitHub Pages: **Settings → Pages → Deploy from a branch → main / (root)**.
 
+## Instalar como app
+
+Necesita estar publicada con `https` (por ejemplo GitHub Pages) o en `localhost`. Con doble clic no se puede instalar.
+
+| Dónde | Cómo |
+|---|---|
+| Mac con Safari (Sonoma o posterior) | Archivo → Añadir al Dock |
+| Chrome o Edge en computadora | Icono de instalar en la barra de direcciones |
+| iPhone o iPad | Safari → Compartir → Añadir a pantalla de inicio |
+| Android | Chrome → menú ⋮ → Instalar app |
+
+## Versiones y actualizaciones
+
+Esta es la versión **3.0.0 "Ocean" Beta 1**. Al abrirse, NexPlay consulta los releases de este repositorio. Actualizar es opcional. Las betas solo se ofrecen a quien active «Recibir actualizaciones beta» (menú → Configuración).
+
+Para publicar una versión: cambia `VERSION` y `BUILD_DATE` en `app.js`, sube los archivos y crea un release con esa etiqueta (`v3.0.0-beta.1`, `v3.0.0`, `v3.1.0`…). Marca las betas como *pre-release*.
+
+## Primer uso
+
+Video de bienvenida (solo en computadora y tableta), crear una cuenta local con contraseña y añadir al menos 3 canciones.
+
+La contraseña bloquea la pantalla de la app. **No cifra los archivos**: alguien con conocimientos técnicos y acceso a tu dispositivo podría leerlos. Si la olvidas, solo se puede borrar la cuenta junto con la música guardada.
+
+## Nuevo en la 3.0.0 "Ocean" (Beta 1)
+
+- Estética marina: colores de océano, menú con fondo de agua, oleaje y burbujas
+- Nuevo video de bienvenida y nuevo wallpaper
+
+## Nuevo en la 2.2.0
+
+- Actualizaciones automáticas cuando NexPlay está publicado en una web (GitHub Pages o tu servidor)
+- El archivo `.nexplay` puede llevar tu cuenta y contraseñas, cifradas, para vincular otro dispositivo
+
+## Nuevo en la 2.1.0
+
+- Favoritos: un corazón en cada canción y una vista con todas las marcadas
+- Cola de reproducción: ver lo que sigue, reordenar y «Reproducir después»
+- Transición suave entre canciones (menú → Configuración; no disponible en iPhone ni iPad)
+- Aleatorio ahora reproduce cada canción una vez antes de repetir
+
+## Nuevo en la 2.0.0
+
+- Ecualizador de 10 bandas con ajustes listos (no afecta a YouTube)
+- Configuración: apariencia, velocidad, temporizador para dormir, cuenta, datos y actualizaciones
+- Modo concentración: temporizador por rondas, música y sonidos de fondo
+- Arreglado: borrar la cuenta ya funciona aunque haya otra pestaña abierta
+
 ## Funciones
 
 - Archivos y carpetas locales (MP3, FLAC, M4A, OGG, Opus, WAV, AIFF y video según el navegador)
@@ -31,6 +78,8 @@ También se puede publicar con GitHub Pages: **Settings → Pages → Deploy fro
 | `index.html` | Estructura de la página |
 | `styles.css` | Estilos, temas e iconos |
 | `app.js` | Lógica del reproductor |
+| `manifest.webmanifest`, `sw.js`, `icono-*.png` | Instalación como app |
+| `bienvenida.mp4`, `fondo.jpg` | Video y fondo de bienvenida |
 
 ## Privacidad
 
@@ -39,6 +88,7 @@ La biblioteca se guarda en el navegador (IndexedDB), no en un servidor de NexPla
 - YouTube y noembed.com (videos y sus títulos)
 - iTunes Search (carátulas)
 - LRCLIB (letras)
+- GitHub (para saber si hay una versión nueva)
 - Google (Drive) y tu propio servidor Navidrome
 
 Para Google Drive cada persona usa su propio ID de cliente de OAuth, que se escribe dentro de la app.
