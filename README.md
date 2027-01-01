@@ -1,5 +1,5 @@
 # NexPlay
-
+#¡NOTA IMPORTANTE!
 Reproductor de música local que funciona en el navegador. No necesita instalación ni compilación: es HTML, CSS y JavaScript.
 
 ## Cómo usarlo
